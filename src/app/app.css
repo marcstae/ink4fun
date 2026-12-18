@@ -150,6 +150,7 @@ button.panel-status.attention:hover:enabled{background:#f8dfd3}
 .credits[open] summary svg:last-child,.widget-label[aria-expanded=true]>svg{transform:rotate(180deg)}
 .credits>div{padding:8px 0 18px}
 .display-actions .buttons button{flex:1;min-width:0;padding-inline:10px;min-height:48px}
+.display-actions .primary:disabled{background:#e9ece8;color:#66746e;opacity:1;box-shadow:none}
 .display-actions .error{margin-bottom:9px}
 .layouts{display:grid;grid-template-columns:1fr 1fr;gap:4px;background:#eaece6;padding:4px;border-radius:15px}
 .layouts button{padding:8px 5px;gap:9px;min-height:46px;font-weight:720;color:#466057}
@@ -182,7 +183,9 @@ button.panel-status.attention:hover:enabled{background:#f8dfd3}
 .widget-icon.departures{background:#e9e8f4;color:#534b87}
 .widget-icon.snow{background:#e2f0fb;color:#225d96}
 .widget-icon.apod,.widget-icon.air,.widget-icon.avalanche,.widget-icon.water{background:#e7effb;color:#255b96}
-.widget-icon.countdown,.widget-icon.warnings{background:#fce8e2;color:#ae3929}
+.widget-icon.votes{background:#cf2028;color:white}
+.widget-icon.votes svg{width:22px;height:22px}
+.widget-icon.countdown{background:#fce8e2;color:#ae3929}
 .widget-switch{display:flex;align-items:center;padding:10px 0 10px 8px;cursor:pointer;min-height:52px}
 .widget-switch input[type=checkbox]{appearance:none;width:44px;height:26px;border-radius:20px;background:#c5cec9;padding:3px}
 .widget-switch input:checked{background:var(--pine)}
@@ -196,6 +199,15 @@ button.panel-status.attention:hover:enabled{background:#f8dfd3}
 .widget-detail{padding:6px 0 17px 47px;min-width:0}
 .widget-detail input[type=date]{min-width:0;max-width:100%;width:100%;appearance:none}
 .auto-choice{padding:5px 3px 10px;margin-top:12px}
+.pin-summary{width:100%;padding:10px 0 14px;gap:9px;text-align:left;border-radius:0;border-bottom:1px solid var(--line);white-space:normal}
+.pin-summary small{margin-top:3px;font-weight:550}
+.pin-summary svg,.pin-count svg{width:19px;height:19px;flex:none}
+.pin-count{display:flex;align-items:center;gap:7px;color:var(--pine);font-weight:750;margin-top:12px}
+.pin-list .widget-label{min-height:55px;padding:9px 0;border-block-start:1px solid var(--line)}
+.pin-list input{flex:none}
+.pin-list label:has(:disabled){color:var(--muted);cursor:default}
+.pin-footer{background:#fffefa;position:sticky;bottom:0;padding:12px 0 6px;border-top:1px solid var(--line)}
+.pin-footer .buttons{margin-top:12px}
 .auto-label{display:flex;align-items:center;gap:9px;cursor:pointer;min-height:48px;font-weight:740;line-height:1.2}
 .auto-label svg,.auto-jump svg{width:19px;height:19px;flex:none}
 .auto-choice small,.selection-preview small{display:block;text-wrap:pretty}
@@ -206,6 +218,9 @@ button.panel-status.attention:hover:enabled{background:#f8dfd3}
 .auto-jump{color:var(--muted);gap:5px;width:100%;padding:2px;min-height:44px;font-weight:640;font-size:.87rem}
 .selection-preview p{margin:4px 0;font-size:.95rem}
 .selection-preview small{margin-top:6px}
+.calendar-hint{margin-top:14px;padding-top:14px;border-top:1px solid var(--line)}
+.calendar-hint strong,.calendar-hint button{display:flex;align-items:center;gap:8px}
+.calendar-hint svg{width:19px;height:19px}
 .event-symbols{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:3px}
 .event-symbols button{padding:6px;min-height:44px;border:1px solid transparent;border-radius:12px}
 .event-symbols button[aria-pressed=true]{color:var(--pine);background:var(--light);border-color:var(--pine)}
@@ -282,20 +297,25 @@ dialog.wide{width:650px}
 @media(max-width:860px){
  .app-header nav button{padding:9px 11px;gap:7px;font-size:.94rem}
  .plan-list{grid-template-columns:1fr;gap:25px}
- .device-page{max-width:620px}
+ .device-page{max-width:620px;--dock-space:calc(92px + var(--tabs-height,var(--safe-bottom)))}
+ .content.device-page{padding-bottom:var(--dock-space)}
+ .content.device-page:has(.auto-jump){padding-bottom:calc(var(--dock-space) + 44px)}
  .display-page{display:flex;flex-direction:column;align-items:stretch;gap:15px}
  .display-options{order:1}
  .display-side{display:contents}
  .credits{order:2}
- .display-actions{order:3;position:sticky;z-index:2;bottom:0;background:var(--warm);padding:10px 0;box-shadow:0 -10px 12px -12px #103b3226}
+ .display-actions{position:fixed;inset-inline:0;bottom:var(--tabs-height,0px);z-index:3;background:#fffefa;border-top:1px solid var(--line);padding:10px max(18px,env(safe-area-inset-right)) calc(10px + var(--dock-inset,var(--safe-bottom))) max(18px,env(safe-area-inset-left))}
+ .display-actions>*{max-width:564px;margin-inline:auto}
+ .display-actions .auto-jump{display:flex;margin-top:-8px}
  .widget-detail{padding-left:0}
  .plan-list .month{max-width:460px}
 }
 @media(max-width:740px){
+ :root{--tabs-height:calc(61px + var(--safe-bottom));--dock-inset:0px}
  .app-header{padding:calc(6px + var(--safe-top)) 16px 6px;height:calc(57px + var(--safe-top));flex:none}
  .brand{font-size:1.21rem;gap:8px}.brand img{width:31px;height:31px}
  .avatar{width:37px;min-height:37px;font-size:1.1rem}
- .app-header nav{position:fixed;bottom:0;inset-inline:0;z-index:4;border-top:1px solid var(--line);background:#fffefa;padding:4px 5px calc(5px + var(--safe-bottom));gap:0;justify-content:space-around}
+ .app-header nav{position:fixed;bottom:0;inset-inline:0;height:var(--tabs-height);z-index:4;border-top:1px solid var(--line);background:#fffefa;padding:4px 5px calc(5px + var(--safe-bottom));gap:0;justify-content:space-around}
  .app-header nav button{padding:5px 9px;flex-direction:column;gap:2px;font-size:.76rem;min-width:21%}
  .login,.welcome{padding:0;background:#fffefa;align-items:center}
  .login-pair,.welcome article{width:100%;display:block;border:none;border-radius:0;box-shadow:none;padding:calc(23px + var(--safe-top)) 7vw calc(28px + var(--safe-bottom))}
@@ -322,8 +342,6 @@ dialog.wide{width:650px}
  .chips button{padding:9px 15px}
  .search{width:100%}.search input[type=search]:not([type=file]){flex:1}
  .layouts button{font-size:clamp(.83rem,3.8vw,.96rem)}
- .display-actions{bottom:calc(60px + var(--safe-bottom))}
- .device-page{padding-bottom:calc(61px + var(--safe-bottom))}
  .device-page .page-title{margin-bottom:16px}
  .display-options>.row{margin-bottom:6px}
  .panel-status{padding:15px 13px 15px 16px;gap:10px}

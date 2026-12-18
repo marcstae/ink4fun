@@ -13,17 +13,20 @@ export async function bytes(url:string,limit=600000){
  return Buffer.concat(chunks)
 }
 export const load=async(url:string,limit?:number)=>(await bytes(url,limit)).toString('utf8')
-export const plain=(text:string)=>text.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g,'$1').replace(/<[^>]*>/g,'').replaceAll('&amp;','&').replaceAll('&quot;','"').replaceAll('&#39;',"'").replaceAll('&apos;',"'").replaceAll('&lt;','<').replaceAll('&gt;','>').replace(/\s+/g,' ').trim().slice(0,250)
+export const plain=(text:string,limit=250)=>text.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g,'$1').replace(/<[^>]*>/g,'').replaceAll('&amp;','&').replaceAll('&quot;','"').replaceAll('&#39;',"'").replaceAll('&apos;',"'").replaceAll('&lt;','<').replaceAll('&gt;','>').replace(/\s+/g,' ').trim().slice(0,limit).replace(/[\uD800-\uDBFF]$/,'')
 
 const cache=new Map<string,{value?:unknown;expiry:number;until:number;inflight?:Promise<void>}>()
 export function clearCalendars(){
  for(const key of cache.keys())if(key.startsWith('agenda:'))cache.delete(key)
 }
-export async function cached<T>(key:string,now:number,minutes:number,keep:number,fn:()=>Promise<T>,wait=true):Promise<T|undefined>{
+export async function cached<T>(key:string,now:number,minutes:number,keep:number,fn:()=>Promise<T>,wait:boolean|'refresh'=true):Promise<T|undefined>{
  const item=cache.get(key)||{expiry:0,until:0}
- if(!item.inflight&&item.expiry<=now){
+ if(!item.inflight&&(wait==='refresh'||item.expiry<=now)){
+  // Empty calendars are often still being published. Never serve one as a stale fallback.
+  const emptyCalendar=(value:unknown)=>key.startsWith('agenda:')&&Array.isArray(value)&&value.length===0
+  if(emptyCalendar(item.value))item.until=0
   item.inflight=fn().then(value=>{
-   item.value=value;item.expiry=now+minutes*60000;item.until=now+keep*60000
+   item.value=value;item.expiry=now+(emptyCalendar(value)?1:minutes)*60000;item.until=now+keep*60000
   }).catch(()=>{item.expiry=now+60000}).finally(()=>{delete item.inflight})
   cache.set(key,item)
   if(cache.size>56)cache.delete(cache.keys().next().value!)

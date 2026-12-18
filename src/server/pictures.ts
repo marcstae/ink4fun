@@ -71,7 +71,7 @@ export function photoBox(story:DayImage,x:number,y:number,w:number,h:number,phot
  if(big&&sky)content+=paragraph(0,start+name.height+12,w,h-start-name.height-12,story.credit,['body','caption']).svg
  if(big&&!sky&&story.centre){
   const {span}=story.centre,px=Math.round(100*w/span)
-  content+=swissMap(story.centre,0,284,w)+line(0,h-18,w,'Luftbild von 1946','body')+
+  content+=swissMap(story.centre,0,284,w)+line(0,h-18,w-px-8,'Luftbild von 1946','caption')+
    '<path d="M'+(w-px-1)+' '+(h-12)+'v5h'+px+'v-5" fill="none" stroke="black" stroke-width="2"/>'+
    line(w,h-30,Math.max(45,px),'100 m','caption','black','end')
  }

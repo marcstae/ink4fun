@@ -1,63 +1,116 @@
 import {displayLayout,swissTime,widgetLimit,widgetTitles,type Settings,type Widget} from '../lib/model.ts'
 import {assetPack,decodePack,place,paint,preview} from './render.ts'
 import {frameSize} from '../lib/panel.ts'
+import {dayIndex} from '../lib/visibility.ts'
 import {animalBox,paintPhoto,photoBox,type PhotoSlot} from './pictures.ts'
 import {detailTile} from './tiles.ts'
 import {widgetPlan,type Fields,type Headline} from './sources.ts'
 import type {Slot} from './calendar.ts'
-import {line,paragraph,width,type Face} from './typeset.ts'
-import {date,header,rule} from './section.ts'
+import {monthGrid,monthText} from './moments.ts'
+import {line,paragraph,width,wrap,leading,type Face} from './typeset.ts'
+import {badge,date,header,rule} from './section.ts'
 import {weatherBox} from './weather.ts'
 
 function headline(news:Headline,w:number,h:number,now:number){
  const posted=swissTime(news.date)
  const stamp=posted.slice(0,10)===swissTime(now).slice(0,10)?posted.slice(11):date(posted)
- const wide=w>500
- const head=header('news',wide?158:w,'SRF News',stamp)
- if(wide)return head+paragraph(180,4,w-180,h-4,news.title,['title','lead','strong','body']).svg
  const [topic,...rest]=news.title.split(/ [–—-] /)
- if(rest.length&&h>120){
-  const kicker=paragraph(0,35,w,45,topic,['body','caption'])
-  const start=45+kicker.height
-  const title=paragraph(0,start,w,h-start,rest.join(' - '),['title','lead','strong','body'])
-  if(kicker.fits&&title.fits)return head+kicker.svg+title.svg
+ const story=rest.join(' - ')||topic
+ // Avoid stranding a short word on a line of its own when a smaller strike fixes it.
+ function title(x:number,y:number,room:number,height:number,text:string){
+  const faces:Face[]=['title','lead','strong','body','label','caption']
+  const best=faces.findIndex(f=>{
+   const lines=wrap(text,room,f)
+   return lines.length*leading[f]<=height+3&&!lines.some(l=>l.endsWith('-')||lines.length>1&&l.length<=3)
+  })
+  return paragraph(x,y,room,height,text,best>0?faces.slice(best):faces)
  }
- const title=paragraph(0,31,w,h-31,news.title,['lead','strong','body','label'])
- if(!title.fits&&rest.length)return head+paragraph(0,31,w,h-31,rest.join(' - '),['lead','strong','body','label']).svg
- return head+title.svg
+ if(w>500){
+  const span=186
+  const tag=paragraph(0,34,span,h-34,rest.length?topic:'',['reading','body','caption'])
+  const main=title(span+20,0,w-span-20,h-5,story)
+  if(main.fits&&tag.fits)return header('news',span,'SRF News',stamp)+tag.svg+
+   '<g transform="translate(0 '+Math.max(5,Math.floor((h-main.height+3)/2))+')">'+main.svg+'</g>'
+ }
+ const head=header('news',w,'SRF News',stamp)
+ if(rest.length&&h>120){
+  const kicker=paragraph(0,36,w,46,topic,['reading','body','caption'])
+  const top=47+kicker.height
+  const main=title(0,top,w,h-top,story)
+  if(kicker.fits&&main.fits)return head+kicker.svg+main.svg
+ }
+ const full=title(0,32,w,h-32,news.title)
+ return head+(full.fits||!rest.length?full:title(0,32,w,h-32,story)).svg
 }
 
-function agenda(items:Slot[],w:number,h:number){
+function agenda(items:Slot[]|undefined,w:number,h:number,now:number){
+ const day=swissTime(now).slice(0,10)
+ function month(bottom:number){
+  if(h<=300)return ''
+  const top=Math.max(222,bottom+16)
+  const grid=monthGrid(day,w,top+36,h)
+  return grid&&line(0,top,w,monthText(day),'lead')+grid
+ }
+ if(!items?.length){
+  const text=items?'Keine anstehenden Termine':'Kalender nicht erreichbar'
+  const wide=w>500
+  return header('agenda',wide?210:w,'Kalender',date(day))+
+   paragraph(wide?236:0,wide?29:38,wide?w-236:w,h-(wide?29:38),text,['reading','body']).svg+month(0)
+ }
  const columns=w>500?Math.min(3,items.length):1
  const span=Math.floor((w+24)/columns)-24
- let svg='',index=0
- for(let i=0;i<columns&&index<items.length;i++){
-  const x=i*(span+24)
-  if(i)svg+=rule(x-12,0,1,h)
-  let y=0,lastDay=''
-  while(index<items.length){
-   const slot=items[index]
-   const day=slot.day!==lastDay
-   const allDay=day&&slot.time==='Ganztags'
-   const gap=y===0?0:day?h<110?9:13:6
-   const row=y+gap
-   const top=row+(!y?28:day?20:0)
-   const offset=allDay?0:Math.max(38,width(slot.time,'label'))+8
-   if(top+14>h)break
-   const faces:Face[]=items.length===1?['title','lead','strong','body']:allDay?['strong','body']:['body','caption']
-   const title=paragraph(x+offset,top,span-offset,h-top,slot.title,faces)
-   if(y&&!title.fits)break
-   const tag=allDay?slot.time:''
-   if(!y)svg+='<g transform="translate('+x+' 0)">'+header('agenda',span,slot.day,tag)+'</g>'
-   else if(day)svg+=line(x,row,span,slot.day,'strong','lime')+line(x+span,row,span,tag,'label','black','end')
-   if(!allDay)svg+=line(x,top,offset-6,slot.time,'label',slot.time==='Jetzt'?'red':'blue')
-   svg+=title.svg
-   y=top+title.height
-   lastDay=slot.day
-   index++
+ // Each tile uses one treatment for all times and one font for all titles.
+ const sample=items.slice(0,columns*Math.ceil(h/(leading.body+5)))
+ const distinct=sample.slice(0,Math.ceil(h/50)).every((s,i)=>!i||s.day!==sample[i-1].day)
+ const modes=w>500&&items.length<=columns?['stack']:
+  columns===1&&distinct?['header','stack']:['inline','stack']
+ const compose=(face:'reading'|'body',mode:string)=>{
+  let svg='',index=0,bottom=0,complete=0
+  const together=mode==='header',compact=together&&h<100
+  const timeFace=together?'caption':mode==='inline'?'label':'strong'
+  const dateRoom=(s:Slot)=>span-30-(together?width(s.time,timeFace)+6:0)
+  const dateFace=!compact&&sample.every(s=>width(s.day,'lead')<=dateRoom(s))?'lead':sample.every(s=>width(s.day,'strong')<=dateRoom(s))?'strong':'label'
+  for(let i=0;i<columns&&index<items.length;i++){
+   const x=i*(span+24)
+   if(i)svg+=rule(x-12,0,1,h)
+   let y=0,lastDay=''
+   while(index<items.length){
+    const slot=items[index]
+    const newDay=slot.day!==lastDay
+    if(!newDay&&together)break
+    const indent=width(slot.time,timeFace)+9
+    const longest=Math.max(...slot.title.split(' ').map(word=>width(word,face)))
+    const shared=columns===1||!newDay||items[index+1]?.day===slot.day
+    const offset=mode==='inline'&&shared&&longest<=span-indent?indent:0
+    const gap=newDay&&!compact?12:5
+    const row=y+(y?gap:0)
+    const timeY=row+(newDay?compact?27:30:0)
+    const top=timeY+(offset||together?0:21)
+    if(top+leading[face]-3>h)break
+    const title=paragraph(x+offset,top,span-offset,h-top,slot.title,[face])
+    if(y&&!title.fits)break
+    if(newDay)svg+='<g transform="translate('+x+' '+row+')">'+badge('agenda')+
+     line(30,6,dateRoom(slot),slot.day,dateFace)+'</g>'
+    svg+=together?line(x+span,row+6,span,slot.time,timeFace,'blue','end'):
+     line(x,timeY+(offset&&face==='reading'?3:0),span,slot.time,timeFace,'blue')
+    svg+=title.svg
+    y=top+title.height
+    bottom=Math.max(bottom,y)
+    lastDay=slot.day
+    index++
+    if(title.fits&&longest<=span-offset)complete++
+    if(items.length<=columns)break
+   }
   }
+  return {svg,count:index,complete,bottom}
  }
- return svg
+ let result=compose('reading',modes[0])
+ for(const face of ['reading','body'] as const)for(const mode of modes){
+  if(result.complete===items.length||face==='reading'&&mode===modes[0])continue
+  const trial=compose(face,mode)
+  if(trial.complete>result.complete||trial.complete===result.complete&&trial.count>result.count)result=trial
+ }
+ return result.svg+month(result.bottom)
 }
 
 function departures(board:NonNullable<Fields['departures']>,station:string,w:number,h:number){
@@ -74,16 +127,18 @@ function departures(board:NonNullable<Fields['departures']>,station:string,w:num
  if(!board.rows.length)return svg+line(x,y,room,'Keine Abfahrten')
  const rows=board.rows.slice(0,Math.ceil((h-y)/23)).map(row=>{
   const departure=swissTime(row.time)
-  const when=(stand.slice(0,10)===departure.slice(0,10)?'':'+1T ')+departure.slice(11)
+  const days=dayIndex(departure.slice(0,10))-dayIndex(stand.slice(0,10))
+  const when=(days?(days>0?'+':'')+days+'T ':'')+departure.slice(11)
   const delay=row.delay?(row.delay>0?'+':'')+row.delay:''
   const route=row.line+(row.platform?' · '+row.platform:'')
   const dest=row.to.replace(/Bahnhof\b/g,'Bhf.')
-  return {when,delay,route,dest}
+  return {when,delay,route,dest,service:row.line}
  })
  const time=Math.max(...rows.map(r=>width(r.when,'strong')))
  const delayWidth=Math.max(...rows.map(r=>width(r.delay,'label')))
  const left=time+(delayWidth?delayWidth+6:0)+10
- const routeFace=compact?'label':'strong'
+ const routeFace=compact?'label':rows.some(r=>width(r.route,'strong')>room-left-1)?'caption':'strong'
+ for(const row of rows)if(width(row.route,routeFace)>room-left-1)row.route=row.service
  const destWidth=room-left-Math.max(...rows.map(r=>width(r.route,routeFace)))-8
  const inline=rows.every(r=>width(r.dest,'caption')<=destWidth)
  const destFace=rows.every(r=>width(r.dest,'body')<=(inline?destWidth:room))?'body':'caption'
@@ -100,11 +155,11 @@ function departures(board:NonNullable<Fields['departures']>,station:string,w:num
 function tile(kind:Widget,w:number,h:number,d:Fields,s:Settings,now:number){
  if(kind==='weather'&&d.weather)return weatherBox(d.weather,s.location,w,h)
  if(kind==='news'&&d.news)return headline(d.news,w,h,now)
- if(kind==='agenda'&&d.agenda)return agenda(d.agenda,w,h)
+ if(kind==='agenda')return agenda(d.agenda,w,h,now)
  if(kind==='departures'&&d.departures)return departures(d.departures,s.station,w,h)
  const metric=detailTile(kind,w,h,d,s,now)
  if(metric)return metric
- const note=kind==='avalanche'?'Bulletin auf slf.ch prüfen':kind==='agenda'?'Kalender nicht erreichbar':'Keine aktuellen Daten'
+ const note=kind==='avalanche'?'Bulletin auf slf.ch prüfen':'Keine aktuellen Daten'
  return header(kind,w,widgetTitles[kind])+paragraph(0,32,w,h-32,note,['lead','body']).svg
 }
 
@@ -148,7 +203,9 @@ export async function displayFrame(pack:Uint8Array|undefined,s:Settings,calendar
    const {settings,fields}=await widgetPlan(s,calendar,now,wait)
    const layout=displayLayout(settings),page=create(layout)
    if(layout!=='full')await decorate(page,settings,fields,now)
-   return {layout,page,visible:settings.order}
+   const calendarIssue=!s.agenda?undefined:!fields.agenda?'unavailable':!fields.agenda.length?'empty':
+    !settings.order.includes('agenda')?'capacity':undefined
+   return {layout,page,visible:settings.order,calendarIssue}
   }catch{
    if(wait)throw new Error('Vorschau gerade nicht verfügbar.')
   }
@@ -157,6 +214,6 @@ export async function displayFrame(pack:Uint8Array|undefined,s:Settings,calendar
 }
 export async function displayPreview(s:Settings,calendar:string,data:string){
  const pack=data?decodePack(data):await assetPack('m24')
- const {page,visible}=await displayFrame(pack,s,calendar,Date.now(),true)
- return {png:await preview(page),visible}
+ const {page,visible,calendarIssue}=await displayFrame(pack,s,calendar,Date.now(),true)
+ return {png:await preview(page),visible,calendarIssue}
 }

@@ -1,16 +1,19 @@
 import {useEffect,useRef,useState,type PointerEvent} from 'react'
-import {ArrowDown,ArrowUp,ArrowUpDown,GripVertical,ChevronLeft,BatteryLow,CalendarDays,CloudSun,Eye,Mountain,BusFront,Newspaper,RefreshCw,Save,Snowflake,CalendarHeart,PawPrint,Telescope,Map,MapPinned,Fuel,Vote,MountainSnow,CloudAlert,Waves,Recycle,CableCar,Repeat2,ChevronDown,ChevronRight,WifiOff,Moon,Plug,Radio,BookOpen} from 'lucide-react'
+import {ArrowDown,ArrowUp,ArrowUpDown,GripVertical,ChevronLeft,BatteryLow,CalendarDays,CloudSun,Eye,Mountain,BusFront,Newspaper,RefreshCw,Save,Snowflake,CalendarHeart,PawPrint,Telescope,Map,MapPinned,Fuel,MountainSnow,Waves,CableCar,Repeat2,ChevronDown,ChevronRight,WifiOff,Moon,Plug,Radio,BookOpen,Pin} from 'lucide-react'
 import {swissTime,widgetTitles,widgetLimit,validFuel,type Account,type Settings,type Widget} from '../lib/model.ts'
 import {call,readable,request,message} from '../lib/client.ts'
 import {WidgetOptions,type Stories} from './WidgetOptions.tsx'
 import {Dialog,IconButton} from './common.tsx'
 
+function SwissCross(){
+ return <svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M7 0h6v7h7v6h-7v7H7v-7H0V7h7Z"/></svg>
+}
 const icons={weather:CloudSun,agenda:CalendarDays,news:Newspaper,peak:Mountain,departures:BusFront,snow:Snowflake,
- countdown:CalendarHeart,animal:PawPrint,apod:Telescope,air:Map,trip:MapPinned,fuel:Fuel,votes:Vote,avalanche:MountainSnow,warnings:CloudAlert,water:Waves,waste:Recycle,ski:CableCar}
+ countdown:CalendarHeart,animal:PawPrint,apod:Telescope,air:Map,trip:MapPinned,fuel:Fuel,votes:SwissCross,avalanche:MountainSnow,water:Waves,ski:CableCar}
 const groups:Record<string,Widget[]>={
- Alltag:['agenda','weather','departures','fuel','waste','votes','news'],
+ Alltag:['agenda','weather','departures','fuel','votes','news'],
  Entdecken:['animal','countdown','peak','trip','apod','air'],
- Draussen:['warnings','water','snow','avalanche','ski']
+ Draussen:['water','snow','avalanche','ski']
 }
 const layouts={full:'Vollbild',both:'Mit Widgets'} as const
 export function powerLabel(account:Account){
@@ -77,7 +80,6 @@ function Credits(){
    <small>Lawinen · {snowCredit} · <a href="https://pro.slf.ch/" target="_blank" rel="noreferrer">Rückmeldung ans SLF</a></small>
    <small>Skigebiete · <a href="https://snow.myswitzerland.com/schneebericht/" target="_blank" rel="noreferrer">Schweiz Tourismus</a></small>
    <small>Wasser · BAFU Hydrologie via <a href="https://api.existenz.ch/#hydro" target="_blank" rel="noreferrer">Existenz.ch</a></small>
-   <small>Warnungen · <a href="https://www.meteoalarm.org/" target="_blank" rel="noreferrer">MeteoAlarm / MeteoSchweiz</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a>, für den Ort gefiltert und gekürzt.</small>
   </div>
  </details>
 }
@@ -123,13 +125,56 @@ function WidgetOrder({items,change}:{items:Widget[];change:(order:Widget[])=>voi
  </>
 }
 
+function PinSelection({s,save,close,apply}:{s:Settings;save:boolean;close:()=>void;apply:(pins:Widget[])=>void}){
+ const [pins,pick]=useState(s.pinned)
+ const full=pins.length===widgetLimit
+ const winter='November bis April'
+ const rules:Partial<Record<Widget,string>>={departures:'Mo bis Fr, 6 bis 9 Uhr',snow:winter,ski:winter,avalanche:winter,
+  countdown:'Ab 30 Tagen vorher',water:'Mai bis September'}
+ return <Dialog title="Immer anzeigen" close={close}>
+  <div className="stack">
+   <div>Wähle, was auf deinem Display bleiben soll. Die übrigen Plätze füllt {s.smart?'die Automatik':'deine Reihenfolge'}.
+    <small className="pin-count" role="status"><Pin/>{pins.length} von {widgetLimit} Plätzen reserviert</small>
+   </div>
+   <div className="pin-list">{s.order.filter(k=>s[k]).map(k=>{
+    const Glyph=icons[k],checked=pins.includes(k)
+    const note=checked?
+     k==='agenda'?'Auch an Tagen ohne Termine':k==='countdown'?'Bis zum Ereignis':'Wenn Daten vorliegen':
+     s.smart?rules[k]:undefined
+    return <label key={k} className="widget-label">
+     <span className={'widget-icon '+k}><Glyph/></span>
+     <span className="grow">{widgetTitles[k]}{note&&<small>{note}</small>}</span>
+     <input type="checkbox" aria-label={widgetTitles[k]+' immer anzeigen'} checked={checked} disabled={full&&!checked}
+      onChange={()=>pick(checked?pins.filter(p=>p!==k):[...pins,k])}/>
+    </label>
+   })}</div>
+   <div className="pin-footer">
+    <small>{full?'Für ein anderes Widget gib zuerst einen Platz frei.':'Fehlen Messwerte, kann ein anderes Widget den Platz nutzen.'}</small>
+    <div className="row buttons">
+     <button onClick={close}>Zurück</button>
+     <button className="primary" onClick={()=>apply(pins)}>{save?<><Save/>Speichern</>:'Übernehmen'}</button>
+    </div>
+   </div>
+  </div>
+ </Dialog>
+}
+
+function settingsKey(s:Settings){
+ const order=s.order.filter(k=>s[k])
+ return JSON.stringify({...s,layout:s.layout==='full'?'full':'both',order,pinned:order.filter(k=>s.pinned.includes(k))})
+}
+
 export default function Display({account,done}:{account:Account;done:(message:string)=>void}){
  const [s,set]=useState<Settings>(account.settings)
+ const [saved,markSaved]=useState(account.settings)
+ const autoEnabled=useRef(false)
  const [link,setLink]=useState<string>()
  const [busy,lock]=useState(false)
  const [error,fail]=useState('')
  const [img,preview]=useState('')
  const [visible,setVisible]=useState<Widget[]>([])
+ const [calendarIssue,setCalendarIssue]=useState<string|null>(null)
+ const [pinStep,pin]=useState<'edit'|'save'|'done'>()
  const [opened,open]=useState<Widget>()
  const [sort,sorting]=useState(false)
  const [editHidden,editSelection]=useState(false)
@@ -139,15 +184,18 @@ export default function Display({account,done}:{account:Account;done:(message:st
  const [headlines,show]=useState<Stories>({})
  const isFull=paused||s.layout==='full'
  const active=s.order.filter(k=>s[k])
+ const hidden=active.filter(k=>!visible.includes(k)&&!(k==='agenda'&&calendarIssue))
  const overflow=active.length>widgetLimit
+ const pinned=active.filter(k=>s.pinned.includes(k))
+ const dirty=link!==undefined||settingsKey(s)!==settingsKey(saved)
  const items=group==='Aktiv'?active:group==='Alle'?s.order:s.order.filter(k=>groups[group].includes(k))
  const summary={weather:s.location,agenda:s.busy?'Anonyme Anzeige':'Mit Termintiteln',news:'Schweiz',departures:s.station||'Haltestelle wählen',peak:'Ab '+s.location,snow:s.snowStation||'Messstation wählen',
   countdown:s.event||'Ereignis wählen',animal:s.pet==='both'?'Im Wechsel':s.pet==='duck'?'Ente':'Otter',apod:'Astronomie',air:'swisstopo',trip:'Schweiz',
   votes:s.level==='ch'?'Schweiz':s.level==='town'?s.town||'Gemeinde wählen':s.canton,fuel:s.compare?'Mit Fahrtkosten':'Villnachern',
-  warnings:s.location,avalanche:s.avalancheRegion||'Warnregion wählen',ski:s.resort||'Gebiet wählen',water:s.waterStation||'Messstelle wählen',waste:'Kalenderlink'}
+  avalanche:s.avalancheRegion||'Warnregion wählen',ski:s.resort||'Gebiet wählen',water:s.waterStation||'Messstelle wählen'}
  const change=(patch:Partial<Settings>)=>{set({...s,...patch});preview('');fail('')}
  useEffect(()=>{
-  editSelection(false);sorting(false);preview('');fail('')
+  editSelection(false);sorting(false);preview('');fail('');pin(undefined)
  },[masked])
  useEffect(()=>{
   if(opened)document.getElementById('widget-'+opened)?.scrollIntoView({block:'nearest'})
@@ -161,36 +209,48 @@ export default function Display({account,done}:{account:Account;done:(message:st
   return ()=>{active=false}
  },[opened,account.settings.layout,account.settings.townId,account.settings.canton,account.settings.level])
  function toggle(key:Widget,checked:boolean){
-  change({[key]:checked,smart:s.smart||checked&&active.length===widgetLimit})
+  const pins=pinned.filter(k=>k!==key)
+  if(checked&&(saved.pinned.includes(key)||key==='agenda'&&!saved.agenda)&&pins.length<widgetLimit)pins.push(key)
+  let smart=s.smart
+  if(checked&&active.length===widgetLimit&&!smart)smart=autoEnabled.current=true
+  if(!checked&&active.length===widgetLimit+1&&autoEnabled.current)smart=autoEnabled.current=false
+  pin(undefined)
+  change({[key]:checked,pinned:pins,smart})
   open(checked&&key!=='news'&&key!=='peak'?key:undefined)
  }
  function missing(key:Widget,text:string){
   sorting(false);filter('Alle');open(key);fail(text)
   requestAnimationFrame(()=>document.getElementById('widget-'+key)?.scrollIntoView({block:'center'}))
  }
- async function save(sample:boolean){
+ async function save(sample:boolean,selection?:Widget[]){
+  if(busy||!sample&&(!dirty||paused))return
   const calendar=link?.trim()
   if(s.departures&&!isFull&&!s.stationId)return missing('departures','Bitte eine Haltestelle auswählen.')
   if(s.snow&&!isFull&&!s.snowId)return missing('snow','Bitte eine SLF-Messstation auswählen.')
-  if((s.agenda||s.waste)&&!isFull&&!calendar&&(!account.calendarSet||calendar===''))return missing(s.agenda?'agenda':'waste','Bitte den Kalenderlink eintragen oder das Widget ausschalten.')
+  if(s.agenda&&!isFull&&!calendar&&(!account.calendarSet||calendar===''))return missing('agenda','Bitte den Kalenderlink eintragen oder das Widget ausschalten.')
   if(s.countdown&&!isFull&&(!s.event.trim()||!s.eventDate))return missing('countdown','Bitte ein Ereignis und ein Datum eintragen.')
   if(s.votes&&s.level==='town'&&!s.townId&&!isFull)return missing('votes','Bitte eine Gemeinde auswählen.')
   if(s.water&&!s.waterId&&!isFull)return missing('water','Bitte eine Messstelle auswählen.')
   if(s.ski&&!s.skiId&&!isFull)return missing('ski','Bitte ein Skigebiet auswählen.')
   if(s.avalanche&&!s.avalancheId&&!isFull)return missing('avalanche','Bitte eine Warnregion auswählen.')
   if(s.fuel&&s.compare&&!isFull&&!validFuel(s))return missing('fuel','Bitte Strecke, Verbrauch und Tankmenge prüfen.')
+  if(!sample&&!selection&&!isFull&&overflow&&pinStep!=='done'&&s.order.some(k=>s[k]!==saved[k])){
+   preview('');pin('save');return
+  }
   lock(true);fail('')
   try{
    const {consumption,fillLitres,detourKm}=account.settings
-   const settings=validFuel(s)?s:{...s,consumption,fillLitres,detourKm}
+   const settings={...s,pinned:selection??pinned,...(validFuel(s)?{}:{consumption,fillLitres,detourKm})}
    const payload=paused?{settings:{...settings,layout:'full'}}:{settings,calendar}
    if(sample){
     const response=await request('display-preview',payload)
     const keys=response.headers.get('X-Widgets')?.split(',')||[]
+    setCalendarIssue(response.headers.get('X-Calendar'))
     setVisible(active.filter(k=>keys.includes(k)))
     preview(URL.createObjectURL(await response.blob()))
    }else{
     await call('settings',payload)
+    set(settings);markSaved(settings);autoEnabled.current=false
     setLink(undefined);preview('');open(undefined);sorting(false)
     editSelection(false)
     done(masked?'Gespeichert. Die mittlere Taste blendet deine Widgets wieder ein.':'Dein Display übernimmt die Einstellungen beim nächsten Abruf.')
@@ -208,12 +268,12 @@ export default function Display({account,done}:{account:Account;done:(message:st
       toggle?.focus()
       toggle?.scrollIntoView({block:'center'})
      }}>
-      <span role="status">{s.smart?'Bis zu '+widgetLimit+' von '+active.length+' im Wechsel':'Bis zu '+widgetLimit+' von '+active.length+' nach Priorität'}</span><ChevronDown/>
+      <span role="status">{pinned.length===widgetLimit?'Alle Plätze reserviert':s.smart?'Bis zu '+widgetLimit+' von '+active.length+' im Wechsel':'Bis zu '+widgetLimit+' von '+active.length+' nach Priorität'}</span><ChevronDown/>
      </button>}
      {error&&!img&&<p role="alert" className="error">{error}</p>}
      <div className="row buttons">
       <button className="subtle" disabled={busy} onClick={()=>void save(true)}>{busy?<RefreshCw className="spin"/>:<Eye/>}Vorschau</button>
-      <button className="primary" disabled={busy||paused} onClick={()=>void save(false)}><Save/>Speichern</button>
+      <button className="primary" disabled={busy||paused||!dirty} onClick={()=>void save(false)}><Save/>Speichern</button>
      </div>
     </div>
     <Credits/>
@@ -240,7 +300,7 @@ export default function Display({account,done}:{account:Account;done:(message:st
     {!items.length&&<p className="layout-hint">Du hast noch keine Widgets eingeschaltet.</p>}
     {!!items.length&&<div className="widget-list">{items.map(key=>{
      const Glyph=icons[key],title=widgetTitles[key],expanded=opened===key
-     const text=<><span className={'widget-icon '+key}><Glyph/></span><span className="grow">{title}{s[key]&&<small>{summary[key]}</small>}</span></>
+     const text=<><span className={'widget-icon '+key}><Glyph/></span><span className="grow">{title}{s[key]&&<small>{summary[key]}{pinned.includes(key)&&<Pin aria-label="Immer anzeigen"/>}</small>}</span></>
      return <div className="widget" id={'widget-'+key} key={key}>
       <div className="row tight">
        {s[key]?<button className="widget-label grow" aria-label={title+' einstellen'} aria-expanded={expanded} onClick={()=>open(expanded?undefined:key)}>
@@ -255,39 +315,54 @@ export default function Display({account,done}:{account:Account;done:(message:st
     </>}
     </>}
     {!isFull&&!sort&&active.length>0&&<div className="auto-choice">
+     <button className="pin-summary" onClick={()=>pin('edit')} aria-haspopup="dialog">
+      <Pin/><span className="grow">Immer anzeigen<small>{pinned.map(k=>widgetTitles[k]).join(' · ')||'Keine Plätze reserviert'}</small></span><ChevronRight/>
+     </button>
      <div className="row between tight">
       <label htmlFor="automatic" className="auto-label"><Repeat2/>Automatische Auswahl</label>
       <label className="widget-switch"><input id="automatic" type="checkbox" aria-label="Automatische Auswahl" aria-describedby="auto-help"
-       checked={s.smart} onChange={e=>change({smart:e.target.checked})}/></label>
+       checked={s.smart} onChange={e=>{autoEnabled.current=false;change({smart:e.target.checked})}}/></label>
      </div>
      <small id="auto-help" aria-live="polite">{overflow?
-      s.smart?'Es gibt '+widgetLimit+' Plätze für '+active.length+' Widgets. Der letzte Platz wechselt täglich.':'Deine Reihenfolge bestimmt die ersten '+widgetLimit+' verfügbaren Widgets.':
+      pinned.length===widgetLimit?'Alle Plätze sind reserviert. Andere Widgets rücken nur bei fehlenden Daten nach.':
+      s.smart?'Es gibt '+widgetLimit+' Plätze für '+active.length+' Widgets. Der letzte freie Platz wechselt täglich.':'Die freien Plätze folgen deiner Reihenfolge.':
       s.smart?'Passt die Auswahl an Tageszeit und Saison an.':'Aktiviert sich beim fünften Widget.'}</small>
      {s.smart&&<details>
       <summary>Was wird wann gezeigt?</summary>
       <ul>
        <li>ÖV von Montag bis Freitag zwischen 6 und 9 Uhr.</li>
        <li>Schnee, Skigebiete und Lawinen von November bis April, Badewasser von Mai bis September.</li>
-       <li>Abfall am Vorabend ab 18 Uhr, Countdown ab 30 Tagen vorher.</li>
-       <li>Aktuelle Warnungen und zeitkritische Infos haben Vorrang. Danach gilt deine Reihenfolge.</li>
+       <li>Der Countdown erscheint ab 30 Tagen vor dem Ereignis.</li>
+       <li>Auf freien Plätzen haben zeitkritische Infos Vorrang. Danach gilt deine Reihenfolge.</li>
       </ul>
      </details>}
     </div>}
    </fieldset>
   </div>
+  {(pinStep==='edit'||pinStep==='save')&&<PinSelection s={{...s,pinned}} save={pinStep==='save'} close={()=>pin(undefined)} apply={pins=>{
+   pin('done');change({pinned:pins})
+   if(pinStep==='save')void save(false,pins)
+  }}/>}
   {img&&<Dialog title="Vorschau" wide close={()=>preview('')}>
    <div className="stack">
     <img className="card-image" src={img} alt="Dein Display mit den gewählten Widgets"/>
     {!isFull&&active.length>0&&<div className="selection-preview">
      <strong>{visible.length?'Jetzt sichtbar · '+visible.length+' von '+active.length:'Gerade ist die ganze Karte sichtbar'}</strong>
      {!!visible.length&&<p>{visible.map(k=>widgetTitles[k]).join(' · ')}</p>}
-     {visible.length<active.length&&<small>Zurzeit ausgeblendet · {active.filter(k=>!visible.includes(k)).map(k=>widgetTitles[k]).join(' · ')}</small>}
+     {!!hidden.length&&<small>Zurzeit ausgeblendet · {hidden.map(k=>widgetTitles[k]).join(' · ')}</small>}
+     {calendarIssue&&<div className="calendar-hint" role="status">
+      <strong><CalendarDays aria-hidden="true"/>Kalender</strong>
+      <small>{calendarIssue==='empty'?'Noch keine kommenden Termine im geteilten Kalender. Neue Einträge können etwas später erscheinen.':
+       calendarIssue==='capacity'?'Alle Plätze sind belegt. Reserviere unter «Immer anzeigen» einen Platz für den Kalender.':
+       'Der Kalender konnte gerade nicht geladen werden. Prüfe bei Bedarf den Freigabelink.'}</small>
+      {calendarIssue!=='capacity'&&<button className="link" disabled={busy} onClick={()=>void save(true)}><RefreshCw className={busy?'spin':''}/>Erneut prüfen</button>}
+     </div>}
     </div>}
     {visible.includes('snow')&&<small>Schneehöhe vom {snowCredit}</small>}
     {error&&<p role="alert" className="error">{error}</p>}
     <div className="row buttons">
      <button onClick={()=>preview('')}>Zurück</button>
-     {!paused&&<button className="primary" disabled={busy} onClick={()=>void save(false)}><Save/>Speichern</button>}
+     {!paused&&<button className="primary" disabled={busy||!dirty} onClick={()=>void save(false)}><Save/>Speichern</button>}
     </div>
    </div>
   </Dialog>}

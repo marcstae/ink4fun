@@ -67,7 +67,7 @@
  .zoom-bar{height:44px}
 }
 @media(max-width:740px){
- .app.is-editor:not(.gift,.is-focus){padding-bottom:calc(61px + var(--safe-bottom))}
+ .app.is-editor:not(.gift,.is-focus){padding-bottom:var(--tabs-height)}
  .studio-top,.studio-bottom{padding:6px 13px;gap:4px}
  .studio-heading h1{font-size:1.13rem}
  .studio-heading small,.studio-actions .icon span,.toolbox .icon span,.studio-bottom .icon span,.subtle span{display:none}

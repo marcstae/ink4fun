@@ -109,7 +109,7 @@ function Votes({s,change,data}:{s:Settings;change:Update;data?:VoteInfo}){
  </>
 }
 
-export function WidgetOptions({kind,s,change,now,stories,calendarSet,link,setLink}:{kind:Widget;s:Settings;change:Update;now:number;stories:Stories;calendarSet:boolean;link?:string;setLink:(value:string)=>void}){
+export function WidgetOptions({kind,s,change,now,stories,calendarSet,link,setLink}:{kind:Widget;s:Settings;change:Update;now:number;stories:Stories;calendarSet:boolean;link?:string;setLink:(value?:string)=>void}){
  const story=kind==='trip'||kind==='air'||kind==='apod'||kind==='peak'||kind==='news'?stories[kind]:undefined
  return <div className="widget-detail stack small">
   {kind in searches&&kind!=='votes'&&<Lookup settings={s} kind={kind as keyof typeof searches} choose={change}/>}
@@ -123,11 +123,10 @@ export function WidgetOptions({kind,s,change,now,stories,calendarSet,link,setLin
   {kind==='ski'&&<small>Geöffnete Anlagen und Pistenkilometer laut heutigem Bericht. <a href={s.skiId?'https://snow.myswitzerland.com/schneebericht/'+s.skiId+'/':'https://snow.myswitzerland.com/schneebericht/'} target="_blank" rel="noreferrer">Schneebericht</a></small>}
   {kind==='water'&&<small>Temperatur im Fluss oder See an der Messstelle. Messwerte können von der Badestelle abweichen.</small>}
   {kind==='avalanche'&&<small>Die Stufe ist ein Auszug und kann auf dem Display veraltet sein. Vor jeder Tour das <a href="https://www.slf.ch/de/lawinenbulletin-und-schneesituation/" target="_blank" rel="noreferrer">ganze SLF-Bulletin</a> prüfen.</small>}
-  {kind==='warnings'&&<small>Nur bei einer aktiven Warnung für den Wetterort. Aktualisierung beim nächsten Abruf. Für aktuelle Warnungen <a href="https://www.meteoschweiz.admin.ch/wetter/gefahren.html" target="_blank" rel="noreferrer">MeteoSchweiz</a> prüfen.</small>}
   {kind==='animal'&&<label className="category-field">Illustration<select value={s.pet} onChange={e=>change({pet:e.target.value as Settings['pet']})}>
     <option value="both">Otter und Ente im Wechsel</option><option value="otter">Otter des Tages</option><option value="duck">Ente des Tages</option>
   </select><ChevronDown aria-hidden="true"/></label>}
-  {['animal','warnings','peak'].includes(kind)&&<><small>Gemeinsamer Wetterort · {placeName(s)}</small><Lookup settings={s} kind="weather" choose={change}/></>}
+  {['animal','peak'].includes(kind)&&<><small>Gemeinsamer Wetterort · {placeName(s)}</small><Lookup settings={s} kind="weather" choose={change}/></>}
   {kind==='air'&&<small>Ein anderer Schweizer Ort aus dem Luftbildmosaik von 1946. © swisstopo</small>}
   {kind==='trip'&&<>
    {stories.trip&&<div><strong>{stories.trip.title} · {stories.trip.canton}</strong><p>{stories.trip.detail}</p></div>}
@@ -135,7 +134,6 @@ export function WidgetOptions({kind,s,change,now,stories,calendarSet,link,setLin
   </>}
   {kind==='apod'&&<small>Das NASA-Bild mit Originaltitel. Videos, sehr helle Grafiken und extreme Bildformate bleiben im verlinkten Beitrag.</small>}
   {story&&<a target="_blank" rel="noopener noreferrer" href={story.link}>{kind==='trip'?'In Google Maps öffnen':story.title+(['peak','air'].includes(kind)?' auf der Karte':'')}</a>}
-  {kind==='waste'&&<small>Erkennt Sammlungen wie «Kehricht», «Altpapier», «Karton» und «Grüngut» im verknüpften Kalender. Zeigt nur die Abfallart, auch bei ausgeblendeten Titeln. Private Einträge bleiben verborgen.</small>}
   {kind==='agenda'&&<>
    <label className="check"><input type="checkbox" checked={s.busy} onChange={e=>change({busy:e.target.checked})}/>Anonyme Anzeige</label>
    <div className={'calendar-example'+(s.busy?' anonymous':'')} role="status" aria-live="polite" aria-atomic="true">
@@ -144,9 +142,7 @@ export function WidgetOptions({kind,s,change,now,stories,calendarSet,link,setLin
     <b>{s.busy&&<EyeOff aria-hidden="true"/>}{s.busy?'Belegt':'Volleyball'}</b>
    </div>
    <small>{s.busy?'Datum und Uhrzeit bleiben sichtbar. Alle Titel werden durch «Belegt» ersetzt.':'Titel sind sichtbar. Private Termine heissen immer «Belegt».'}</small>
-  </>}
-  {(kind==='agenda'||kind==='waste'&&!s.agenda)&&<>
-   <label>Kalenderlink<input type="password" autoComplete="off" spellCheck="false" value={link||''} onChange={e=>setLink(e.target.value)} placeholder={calendarSet&&link===undefined?'Link gespeichert':'iCloud oder Google Kalender'}/></label>
+   <label>Kalenderlink<input type="password" autoComplete="off" spellCheck="false" value={link||''} onChange={e=>setLink(e.target.value.trim()||undefined)} placeholder={calendarSet&&link===undefined?'Link gespeichert':'iCloud oder Google Kalender'}/></label>
    <details><summary>Wo finde ich den Link?</summary>
     <p><strong>iCloud auf dem iPhone</strong><br/>Kalender → Kalender → ⓘ neben dem gemeinsamen Kalender. Die Eigentümerin schaltet «Öffentlicher Kalender» ein und wählt «Link teilen» → «Kopieren».</p>
     <p><strong>Google Kalender am Computer</strong><br/>Einstellungen → gewünschten Kalender wählen → Kalender integrieren → «Privatadresse im iCal-Format» kopieren. Bei öffentlichen Kalendern geht auch die öffentliche iCal-Adresse.</p>
@@ -154,7 +150,7 @@ export function WidgetOptions({kind,s,change,now,stories,calendarSet,link,setLin
     <a href="https://support.apple.com/de-ch/guide/iphone/iph7613c4fb/27/ios/27" target="_blank" rel="noreferrer">Anleitung von Apple</a>
     <a href="https://support.google.com/calendar/answer/37648?hl=de" target="_blank" rel="noreferrer">Anleitung von Google</a>
    </details>
-   {calendarSet&&<button className="link" onClick={()=>{setLink('');change({agenda:false,waste:false})}}>Link beim Speichern entfernen</button>}
+   {calendarSet&&<button className="link" onClick={()=>{setLink('');change({agenda:false})}}>Link beim Speichern entfernen</button>}
   </>}
  </div>
 }

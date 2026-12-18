@@ -15,7 +15,7 @@ function icon(code:number,night:boolean,x:number,y:number,size:number){
   body+='<path transform="translate(0 '+dy+')" d="M12 32a9 9 0 1 1 2-18 13 13 0 0 1 25 4 7 7 0 1 1 0 14Z" fill="white" stroke="black"/>'
   if(code===45||code===48)body+='<path d="M4 39h31m-20 7h31" stroke="blue"/>'
   else if(code>=95)body+='<path d="M25 22l-9 17h10l-3 11 13-19h-9l4-9Z" fill="yellow" stroke="black" stroke-width="2"/>'
-  else if((code>=71&&code<=77)||code===85||code===86)body+='<path d="M12 37v12m-5-9 10 6m0-6-10 6m30-9v12m-5-9 10 6m0-6-10 6" stroke="blue" stroke-width="2.5"/>'
+  else if((code>=68&&code<=77)||code===85||code===86)body+='<path d="M12 37v12m-5-9 10 6m0-6-10 6m30-9v12m-5-9 10 6m0-6-10 6" stroke="blue" stroke-width="2.5"/>'
   else if(code>=51)body+='<path d="M15 39l-4 9m16-9-4 9m16-9-4 9" stroke="blue" stroke-width="4"/>'
  }
  return '<g transform="translate('+x+','+y+') scale('+size/52+')" stroke-width="'+Math.max(2.3,86/size)+'" stroke-linecap="round" stroke-linejoin="round" fill="none">'+body+'</g>'

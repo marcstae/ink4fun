@@ -187,6 +187,7 @@ assert.equal((await state(sender)).device.widgetsHidden,false)
 const previewResponse=await send('display-preview',sender,{settings})
 assert.equal(previewResponse.headers.get('Content-Type'),'image/png')
 assert.equal(previewResponse.headers.get('X-Widgets'),'peak')
+assert.equal(previewResponse.headers.get('X-Calendar'),'unavailable')
 if(process.env.CLOCK_TEST==='1'){
  const due=Math.ceil((Date.now()+8000)/60000)*60000
  const timed=await read('publish',recipient,{...future,request:randomUUID(),due})

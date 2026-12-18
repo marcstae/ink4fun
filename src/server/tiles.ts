@@ -2,7 +2,7 @@ import {swissTime,type Settings,type Widget} from '../lib/model.ts'
 import {dayIndex} from '../lib/visibility.ts'
 import {line,paragraph,width,type Ink,type Face} from './typeset.ts'
 import {date,header} from './section.ts'
-import {countdown,dateText} from './moments.ts'
+import {countdown} from './moments.ts'
 import {outline} from './peaks.ts'
 import type {Fields} from './sources.ts'
 import type {VoteInfo} from './votes.ts'
@@ -32,9 +32,52 @@ function summit(peak:NonNullable<Fields['peak']>,location:string,w:number,h:numb
  const big=w>500,size=big?Math.round(h*1.44):124
  const span=w-size-12
  const name=paragraph(0,big?32:29,big?span/2:span,big?h-28:43,peak.title,['title','lead','strong'])
- return header('peak',big?span/2:span,'Gipfel')+name.svg+swissMap(peak,w-size,1,size)+
+ return header('peak',big?span/2:span,'Gipfel')+name.svg+swissMap(peak,w-size-5,1,size)+
   (big?line(span/2,6,span/2-4,altitude,width(altitude,'title')<=span/2-4?'title':'lead')+line(span/2,42,span/2-4,from(span/2-4)):
    line(0,76,span,altitude,width(altitude,'strong')<=span?'strong':'label'))
+}
+
+type Snow=NonNullable<Fields['snow']>
+function trend(values:number[],x:number,y:number,w:number,h:number){
+ const low=Math.min(...values),high=Math.max(...values)
+ const scale=(h-8)/Math.max(high-low,4)
+ const points=values.map((v,i)=>[Math.round(x+4+i*(w-8)/(values.length-1)),Math.round(y+h/2+((low+high)/2-v)*scale)])
+ const [endX,endY]=points.at(-1)!
+ return '<polyline fill="none" stroke="blue" stroke-width="3" stroke-linejoin="round" points="'+points.join(' ')+'"/>'+
+  '<circle fill="blue" cx="'+endX+'" cy="'+endY+'" r="4"/>'
+}
+function snowTile(v:Snow,w:number,h:number){
+ const time=swissTime(v.time).slice(11),height=v.elevation+' m · '+v.canton
+ const delta=v.change===null?'':(v.change>0?'+':'')+v.change+' cm in 24 h'
+ const value=v.cm+'',wide=w>500,tall=w<200
+ const size=wide||tall?'hero':'value'
+ const top=tall?42:wide&&h>80?44:32
+ const unit=width(value,size)+8
+ const main=line(0,top,unit,value,size)+line(unit,top+(size==='hero'?16:11),37,'cm','lead')
+ if(wide){
+  const x=Math.max(unit+52,Math.round(w*.31))
+  const plot=Math.round(w*.29)
+  const room=w-x-(delta?plot+21:0)
+  const name=paragraph(x,6,room,h-46,v.name,['title','lead','strong','label'])
+  let svg=header('snow',x-12,'Schneehöhe')+main+name.svg+
+   line(x,h-40,room,height,'reading')+line(x,h-16,room,'WSL / SLF · '+time,'body')
+  if(delta){
+   if(v.history)svg+=trend(v.history,w-plot,3,plot,h-34)
+   svg+=line(w-plot/2,v.history?h-22:h/2-7,plot,delta,width(delta,'lead')<=plot?'lead':'strong','blue','middle')
+  }
+  return svg
+ }
+ if(tall){
+  const name=paragraph(0,88,w,43,v.name,['lead','strong','body'])
+  const y=93+name.height
+  return header('snow',w,'Schneehöhe',time)+main+name.svg+line(0,y,w,height,'body')+
+   (v.history?trend(v.history,0,y+19,w,152-y):'')+
+   line(0,177,w,delta,'strong','blue')+line(0,201,w,'WSL / SLF','body')
+ }
+ const station=v.name+' · '+height,room=w-unit-48
+ return header('snow',w,'Schneehöhe · WSL / SLF',time)+main+
+  line(w,43,room,delta,width(delta,'strong')<=room?'strong':'label','blue','end')+
+  line(0,76,w,width(station,'body')<=w?station:v.name,width(station,'strong')<=w?'strong':'body')
 }
 
 type Metric={title:string;value:string;unit?:string;detail:string;note?:string;aside?:string;time?:string;tone?:Ink;until?:number;later?:string}
@@ -49,12 +92,6 @@ function measure(k:Widget,s:Settings,d:Fields):Metric|undefined{
    tone:c&&c.net!==0?c.net>0?'lime':'red':'black',
    time:c?'TCS '+c.price.toFixed(2):swissTime(at).slice(11),note:c?[comparison,'TCS vom '+date(c.date)].filter(Boolean).join(' · '):s.compare?'Kein Vergleichspreis':'Stand '+stamp(at)}
  }
- if(k==='snow'&&d.snow){
-  const v=d.snow
-  const change=v.change===null?'':(v.change>0?'+':'')+v.change+' cm in 24 h'
-  return {title:'Schneehöhe',time:swissTime(v.time).slice(11),value:v.cm+'',unit:'cm',detail:v.name,aside:change,
-   note:[change,v.elevation+' m · '+v.canton,'WSL / SLF'].filter(Boolean).join(' · ')}
- }
  if(k==='ski'&&d.ski){
   const v=d.ski
   return {title:'Anlagen offen',time:v.time,value:v.open+'/'+v.total,detail:v.title||s.resort,note:v.runs?'Pisten · '+v.runs:''}
@@ -67,27 +104,17 @@ function measure(k:Widget,s:Settings,d:Fields):Metric|undefined{
   const v=d.avalanche
   return {title:'Lawinen · SLF',value:v.ratings[0],later:v.ratings[1],detail:v.region,until:v.until,note:'Bulletin prüfen'}
  }
- if(k==='warnings'&&d.warnings?.length){
-  const {event,rank,until}=d.warnings[0]
-  const more=d.warnings.length>1?' +'+(d.warnings.length-1):''
-  return {title:'Warnung · '+['Gelb','Orange','Rot'][rank],value:event+more,detail:s.location,until}
- }
- if(k==='waste'&&d.waste?.length){
-  const slot=d.waste[0]
-  const names=[...new Set(d.waste.filter(v=>v.day===slot.day).map(v=>v.collection))]
-  return {title:'Sammlung',value:names.join(' + '),detail:slot.day,note:dateText(slot.start.slice(0,10))}
- }
 }
 
 function metric(k:Widget,w:number,h:number,m:Metric){
  const {title,time='',value,unit='',detail,tone='black',until,later}=m
  const wide=w>500,tall=w<200
- const split=wide?Math.floor(w*.45):w
+ const split=wide?Math.max(248,Math.floor(w*.39)):w
  const small=!wide&&!tall
- const caption=k==='fuel'&&tall?'Villoel · 95':k==='snow'&&small?'Schneehöhe · WSL / SLF':title
+ const caption=k==='fuel'&&tall?'Villoel · 95':title
  const expiry=until?'Bis '+stamp(until):''
  const note=[!small&&expiry,m.note].filter(Boolean).join(' · ')
- const head=header(k,split,caption,small&&expiry?expiry:time,until?'red':'lime')
+ const head=header(k,split,caption,small&&expiry?expiry:time)
  const top=tall?43:wide&&h>=90?42:31
  const unitWidth=unit?width(unit,'lead')+8:0
  const faces:Face[]=later?['lead','strong','label']:tall?['hero','value','title','lead','strong']:['value','title','lead','strong']
@@ -98,8 +125,8 @@ function metric(k:Widget,w:number,h:number,m:Metric){
   paragraph(0,top,split,tall?64:wide?44:40,value,['lead','strong','label']).svg
  if(wide){
   const extra=w-split-26
-  const name=paragraph(0,0,extra,46,detail,['lead','strong'],tone)
-  const foot=paragraph(0,0,extra,h-name.height-3,note,['body','caption'])
+  const name=paragraph(0,0,extra,46,detail,['title','lead','strong'],tone)
+  const foot=paragraph(0,0,extra,h-name.height-5,note,['reading','body','caption'])
   const y=Math.max(0,Math.floor((h-name.height-foot.height)/2))
   return head+main+'<g transform="translate('+(split+26)+' '+y+')">'+name.svg+
    '<g transform="translate(0 '+(name.height+4)+')">'+foot.svg+'</g></g>'
@@ -109,8 +136,8 @@ function metric(k:Widget,w:number,h:number,m:Metric){
   const body=paragraph(0,111,w,h-117-foot.height,detail,['title','lead','strong','body'],tone)
   return head+main+body.svg+'<g transform="translate(0 '+(h+2-foot.height)+')">'+foot.svg+'</g>'
  }
- const aside=m.aside??(k==='ski'?note:'')
  const room=face?w-width(value,face)-unitWidth-12:0
+ const aside=m.aside??(k!=='ski'?'':width(note,'caption')>room?note.replace(/^Pisten · /,''):note)
  const summary=!aside&&note&&width(detail+' · '+note,'body')<=w?detail+' · '+note:detail
  return head+main+(aside&&width(aside,'caption')<=room?line(w,44,room,aside,width(aside,'body')<=room?'body':'caption','black','end'):'')+
   line(0,76,w,summary,width(summary,'strong')<=w?'strong':'body',tone)
@@ -129,10 +156,14 @@ function voteTile(v:VoteInfo,day:string,w:number,h:number){
  const text=upcoming&&!topics?title.replace(/^Die Schweiz stimmt über /,'').replace(/ ab[.:]$/,''):title
  const wide=w>500,tall=w<200
  const part=wide?199:w
- const label=width(area,'label')+width(stampDate,'caption')<=part-32?area:area.split(' · ')[0]
+ const label=width(area,'label')+width(stampDate,'caption')<=part-37?area:area.split(' · ')[0]
  const h1=header('votes',part,label,stampDate)
- if(wide)return h1+line(0,37,part,stat,'strong')+paragraph(part+20,4,w-part-20,h-4,text,['lead','strong','body']).svg
- const name=paragraph(0,tall?37:32,w,h-(tall?83:51),text,tall?['lead','strong','body']:['strong','body','label'])
+ if(wide){
+  const body=paragraph(part+20,0,w-part-20,h-6,text,['title','lead','strong','body'])
+  const y=Math.max(6,Math.floor((h-body.height+6)/2))
+  return h1+line(0,37,part,stat,'strong')+'<g transform="translate(0 '+y+')">'+body.svg+'</g>'
+ }
+ const name=paragraph(0,tall?37:32,w,h-(tall?83:51),text,['title','lead','strong','body','label'])
  return h1+name.svg+line(0,h-(tall?26:15),w,stat,tall&&width(stat,'lead')<=w?'lead':'strong')
 }
 
@@ -140,13 +171,14 @@ export function detailTile(k:Widget,w:number,h:number,d:Fields,s:Settings,now:nu
  const day=swissTime(now).slice(0,10)
  if(k==='countdown'&&s.eventDate)return countdown(s,day,w,h)
  if(k==='peak'&&d.peak)return summit(d.peak,s.location,w,h)
+ if(k==='snow'&&d.snow)return snowTile(d.snow,w,h)
  if(k==='votes'&&d.votes)return voteTile(d.votes,day,w,h)
  if(k==='trip'&&d.trip){
   const {title,canton,detail}=d.trip
   const wide=w>500,part=wide?Math.floor(w*.4):w
   const tag=header(k,part,'Ausflug',canton)
   if(wide)return tag+paragraph(0,30,part,h-28,title,['title','lead','strong']).svg+
-   paragraph(part+20,4,w-part-20,h-4,detail,['lead','body']).svg
+   paragraph(part+20,5,w-part-20,h-5,detail,['reading','body']).svg
   if(w>200){
    const label=width(title,'label')<=w-60?header(k,w,title,canton):header(k,w,title)
    return label+paragraph(0,34,w,h-34,detail,['body','caption']).svg

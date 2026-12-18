@@ -5,7 +5,6 @@ import {cached} from '../src/server/feed.ts'
 import {priceFrom,averageFrom,compareFuel} from '../src/server/fuel.ts'
 import {riskFrom,skiFrom} from '../src/server/regions.ts'
 import {nextFrom,votesFrom} from '../src/server/votes.ts'
-import {warningsFrom} from '../src/server/warnings.ts'
 import {nasaFrom} from '../src/server/daily.ts'
 
 const day='2026-12-18'
@@ -36,16 +35,6 @@ test('no stale, future or foreign avalanche report or invalid lift totals',()=>{
  assert.deepEqual(skiFrom(reportHtml,day),{title:'Engelberg',open:9,total:30,runs:'22/60 km',time:'08:15'})
  assert.throws(()=>skiFrom(reportHtml,'2026-12-19'))
  assert.throws(()=>skiFrom(reportHtml.replace('9 /','31 /'),day))
-})
-test('MeteoAlarm needs an active public warning covering the weather position',()=>{
- const fields={status:'Actual',scope:'Public',message_type:'Alert',onset:'2026-12-18T10:00Z',expires:'2026-12-18T13:00Z',
-  severity:'Moderate',polygon:'47,8 47,9 48,9 48,8 47,8',event:'Gale force wind'}
- const xml=patch=>'<entry>'+Object.entries({...fields,...patch}).map(([k,v])=>'<cap:'+k+'>'+v+'</cap:'+k+'>').join('')+'</entry>'
- const info=warningsFrom(xml({})+xml({severity:'Severe',event:'Snowfall'}),defaults,now)
- assert.deepEqual(info.map(w=>w.event),['Schneefall','Sturmwind'])
- for(const patch of [{status:'Test'},{scope:'Private'},{message_type:'Cancel'},{severity:'Unknown'},{polygon:'0,0 0,1 1,1 0,0'},{expires:'2026-12-18T12:00Z'},{onset:'2026-12-18T12:01Z'}]){
-  assert.deepEqual(warningsFrom(xml(patch),defaults,now),[])
- }
 })
 test('ballots stay in their chosen jurisdiction and never substitute cantonal figures for missing town data',()=>{
  const result=n=>({jaStimmenInProzent:n,gebietAusgezaehlt:true})

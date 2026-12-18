@@ -1,5 +1,5 @@
 import {dayIndex} from '../lib/visibility.ts'
-import {cantons,swissTime,type Municipality,type Settings} from '../lib/model.ts'
+import {cantons,swissTime,validDay,type Municipality,type Settings} from '../lib/model.ts'
 import {cached,load,plain,searchTerm} from './feed.ts'
 import {check} from './security.ts'
 
@@ -9,23 +9,26 @@ type Ballot=Canton&{vorlagenTitel:{langKey:string;text:string}[];kantone?:Canton
 type Report={abstimmtag:string;schweiz?:{vorlagen:Ballot[]};kantone?:(Region&{vorlagen:Ballot[]})[]}
 export type VoteInfo={date:string;scope:string;items:{title:string;yes?:number;provisional?:boolean}[];next?:{date:string;title:string;topics?:string[]}}
 const code=(k:Region)=>'ZH BE LU UR SZ OW NW GL ZG FR SO BS BL SH AR AI SG GR AG TG TI VD VS NE GE JU'.split(' ')[Number(k.geoLevelnummer)-1]||k.geoLevelname
-const iso=(date:string)=>date.slice(0,4)+'-'+date.slice(4,6)+'-'+date.slice(6,8)
+const iso=(date:string)=>typeof date==='string'&&date.length===8?date.slice(0,4)+'-'+date.slice(4,6)+'-'+date.slice(6):''
 const admin='https://www.admin.ch/de/abstimmungstermine'
 const ckan='https://ckan.opendata.swiss/api/3/action/package_show?id=echtzeitdaten-am-abstimmungstag-zu-'
 export function nextFrom(html:string,day:string){
- const card=html.match(/<h3[^>]*>\s*Volksabstimmung vom (\d{1,2})\. (\S+) (20\d\d)\s*<\/h3>[\s\S]{0,350}?<p[^>]*>([\s\S]{1,1000}?)<\/p>/)
- if(!card)return
- const month='Januar Februar März April Mai Juni Juli August September Oktober November Dezember'.split(' ').indexOf(card[2])+1
- const date=card[3]+'-'+String(month).padStart(2,'0')+'-'+card[1].padStart(2,'0')
- if(month&&date>=day&&dayIndex(date)-dayIndex(day)<180){
-  const title=plain(card[4])
-  const listed=title.match(/^Die Schweiz stimmt über (\d+) Vorlagen ab:\s*(.+)\.$/)
-  if(listed){
-   const topics=listed[2].split(/(?:, | und )(?=d(?:as|er|ie) )/).map(t=>t.replace(/^(?:das|der|die) /,''))
-   if(topics.length===Number(listed[1]))return {date,title,topics}
-  }
-  return {date,title}
+ let next:VoteInfo['next']
+ const cards=html.matchAll(/<h3[^>]*>\s*Volksabstimmung vom (\d{1,2})\. (\S+) (20\d\d)\s*<\/h3>(?:(?!<h3)[\s\S]){0,350}?<p\b[^>]*>([\s\S]{0,1000}?)<\/p>/g)
+ for(const [,dd,name,year,body] of cards){
+  const month='Januar Februar März April Mai Juni Juli August September Oktober November Dezember'.split(' ').indexOf(name)+1
+  const date=year+'-'+String(month).padStart(2,'0')+'-'+dd.padStart(2,'0')
+  if(!validDay(date)||date<day||dayIndex(date)-dayIndex(day)>=180||next&&date>=next.date)continue
+  const title=plain(body)
+  if(title)next={date,title}
  }
+ if(!next)return
+ const listed=next.title.match(/^Die Schweiz stimmt über (\d+) Vorlagen ab:\s*(.+)\.$/)
+ if(listed){
+  const topics=listed[2].split(/(?:, | und )(?=d(?:as|er|ie) )/).map(t=>t.replace(/^(?:das|der|die) /,''))
+  if(topics.length===Number(listed[1]))next.topics=topics
+ }
+ return next
 }
 async function report(kind:'eidg'|'kant',now:number){
  const day=swissTime(now).slice(0,10)
@@ -33,8 +36,10 @@ async function report(kind:'eidg'|'kant',now:number){
   const key=kind==='eidg'?'eidgenoessischen':'kantonalen'
   const files:{url:string}[]=JSON.parse(await load(ckan+key+'-abstimmungsvorlagen',2000000)).result.resources
   const available=files.flatMap(r=>{
-   const m=r.url.match(/^https:\/\/ogd-static\.voteinfo-app\.ch\/v1\/ogd\/sd-t-17-02-(\d{8})-(eidg|kant)Abstimmung\.json$/)
-   return m&&m[2]===kind&&iso(m[1])<=day?[{day:iso(m[1]),url:r.url}]:[]
+   const m=typeof r?.url==='string'&&r.url.match(/^https:\/\/ogd-static\.voteinfo-app\.ch\/v1\/ogd\/sd-t-17-02-(\d{8})-(eidg|kant)Abstimmung\.json$/)
+   if(!m||m[2]!==kind)return []
+   const date=iso(m[1])
+   return validDay(date)&&date<=day?[{day:date,url:r.url}]:[]
   }).sort((a,b)=>b.day.localeCompare(a.day))
   check(available.length)
   return available[0]
@@ -55,19 +60,22 @@ export async function municipalities(term:unknown):Promise<Municipality[]>{
 }
 export function votesFrom(s:Settings,day:string,federal?:Report,regional?:Report):VoteInfo|undefined{
  const local=s.level!=='ch',town=s.level==='town'
- const canton=local&&regional?.kantone?.find(c=>code(c)===s.canton&&c.vorlagen.length)
+ const canton=local&&regional?.kantone?.find(c=>c?.vorlagen?.length&&code(c)===s.canton)
  const cantonal=canton&&regional&&(!federal||regional.abstimmtag>=federal.abstimmtag)
  const report=cantonal?regional:federal
  if(!report)return
  const date=iso(report.abstimmtag)
- if(!(dayIndex(day)-dayIndex(date)>=0&&dayIndex(day)-dayIndex(date)<=150))return
+ if(!validDay(date)||date>day||dayIndex(day)-dayIndex(date)>150)return
  const ballots=cantonal?canton.vorlagen:report.schweiz?.vorlagen
  const area=town?s.town:local?s.canton:'Schweiz'
  const scope=local?area+' · '+(cantonal?'Kanton':'Bund'):area
- const items=(ballots||[]).flatMap(b=>{
-  const k=cantonal?b:b.kantone?.find(v=>code(v)===s.canton)
-  const region=town?k?.gemeinden?.find(v=>String(v.geoLevelnummer)===s.townId):local?k:b
-  const title=(b.vorlagenTitel.find(t=>t.langKey==='de'&&t.text.trim())||b.vorlagenTitel.find(t=>t.text.trim()))?.text
+ if(!Array.isArray(ballots))return
+ const items=ballots.flatMap(b=>{
+  if(!Array.isArray(b?.vorlagenTitel))return []
+  const k=cantonal?b:b.kantone?.find(v=>v&&code(v)===s.canton)
+  const region=town?k?.gemeinden?.find(v=>String(v?.geoLevelnummer)===s.townId):local?k:b
+  const titles=b.vorlagenTitel.filter(t=>typeof t?.text==='string'&&t.text.trim())
+  const title=(titles.find(t=>t.langKey==='de')||titles[0])?.text.trim()
   if(!region||!title)return []
   const yes=region.resultat?.jaStimmenInProzent
   return [{title:title.slice(0,260),yes:typeof yes==='number'&&yes>=0&&yes<=100?yes:undefined,provisional:!!b.provisorisch||!region.resultat?.gebietAusgezaehlt}]

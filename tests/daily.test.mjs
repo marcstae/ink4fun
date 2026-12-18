@@ -37,7 +37,7 @@ test('different idea and canton each day, seasonal suggestions including leap da
  }
 })
 test('visibility uses Zurich wall time across DST, excludes elapsed countdowns and frees unused space',async()=>{
- const config={...chosen('departures','snow','water','waste','countdown','warnings'),event:'Reise',eventDate:'2027-01-17',layout:'both',
+ const config={...chosen('departures','snow','water','countdown'),event:'Reise',eventDate:'2027-01-17',layout:'both',
   smart:true}
  const data={departures:{rows:[{}]},snow:{},water:{}}
  const order=(time,fields={})=>withVisibleWidgets(config,Date.parse(time),{...data,...fields}).order
@@ -49,16 +49,13 @@ test('visibility uses Zurich wall time across DST, excludes elapsed countdowns a
  assert.deepEqual(order('2027-01-17T23:00Z'),['snow'])
  assert.deepEqual(order('2027-03-29T04:00Z'),['departures','snow'])
  assert.deepEqual(order('2027-07-01T04:00Z'),['departures','water'])
- const events={waste:[{}],warnings:[{}]}
- assert.deepEqual(order('2026-12-18T16:59Z',events),['snow','countdown','warnings'])
- assert.deepEqual(order('2026-12-18T17:00Z',events),['snow','waste','countdown','warnings'])
  assert.equal(displayLayout(withVisibleWidgets(config,Date.parse('2027-07-01T16:00Z'),data)),'bottom')
  const off={...chosen('water'),smart:true}
  assert.deepEqual(eligibleWidgets(off,now),[])
  const frame=await displayFrame(undefined,off,'',now,true)
  assert.equal(frame.layout,'full')
  assert.ok(frame.page.every(c=>c===0x11))
- assert.deepEqual(withVisibleWidgets({...chosen('news','warnings','agenda'),smart:true},now,{warnings:[],agenda:[]}).order,[])
+ assert.deepEqual(withVisibleWidgets({...chosen('news','agenda'),smart:true},now,{agenda:[]}).order,[])
 })
 test('all 366 trip and summit labels fit the four panel layouts',()=>{
  for(let t=Date.UTC(2028,0,1);t<Date.UTC(2029,0,1);t+=inDay){
@@ -76,7 +73,7 @@ test('one switch handles overflow, time-sensitive widgets and daily rotation',()
   const day=iso(now+i*inDay)
   const visible=todayOrder(s,widgets,day)
   assert.equal(visible.length,4)
-  for(const k of ['warnings','waste','avalanche'])assert.ok(visible.includes(k))
+  for(const k of ['avalanche','departures','countdown'])assert.ok(visible.includes(k))
   assert.deepEqual(todayOrder(s,widgets,day),visible)
   visible.forEach(k=>all.add(k))
  }
@@ -91,6 +88,62 @@ test('one switch handles overflow, time-sensitive widgets and daily rotation',()
  assert.equal(settingsOf({layout:'right',weather:true,when:{waste:'eve',warnings:'data'}}).smart,false)
  assert.deepEqual(todayOrder(s,['air','news'],'2026-12-18'),['air','news'])
  assert.deepEqual(todayOrder(s,[],'2026-12-18'),[])
+})
+test('retired widgets disappear from saved schedules without changing the remaining order or explicit pins',()=>{
+ const order=widgets.toReversed()
+ const old={layout:'both',order:['warnings',...order,'waste'],waste:true,warnings:true,agenda:true,news:true,
+  when:{waste:'eve',warnings:'data'},rotate:['waste','warnings']}
+ const next=settingsOf(old)
+ assert.deepEqual(next.order,order)
+ assert.deepEqual(next.pinned,['agenda'])
+ assert.deepEqual(settingsOf(next),next)
+ assert.ok(!next.smart&&!('waste' in next)&&!('warnings' in next))
+ assert.deepEqual(settingsOf({...old,pinned:[]}).pinned,[])
+ assert.deepEqual(settingsOf({...old,pinned:['news','weather']}).pinned,['news'])
+ for(const pinned of [null,{},'agenda',['waste'],['invalid'],['news','news'],widgets.slice(0,5)])assert.throws(()=>settingsOf({...old,pinned}))
+ for(const invalid of [null,{},[...order,'bad'],[...order.slice(1),order[1]]])assert.throws(()=>settingsOf({...old,order:invalid}))
+})
+test('pins reserve slots in either selection mode, respect expiry and release stale data',async()=>{
+ const s={...chosen('trip','peak','news','animal','agenda','water','countdown'),pinned:['water','agenda','countdown'],eventDate:'2026-12-17'}
+ const data={trip:{},peak:{},news:{},agenda:[],water:{degrees:0}}
+ for(const smart of [false,true]){
+  for(let i=0;i<31;i++){
+   const selected=withVisibleWidgets({...s,smart},now+i*inDay,data).order
+   assert.deepEqual(selected.slice(-2),['agenda','water'])
+   assert.equal(selected.length,4)
+  }
+  const free=withVisibleWidgets({...s,smart},now,{...data,water:undefined}).order
+  assert.equal(free.length,4)
+  assert.ok(free.includes('agenda')&&!free.includes('water'))
+  const fullyPinned={...s,smart,pinned:['animal','agenda','water','news']}
+  assert.deepEqual(withVisibleWidgets(fullyPinned,now,data).order,['news','animal','agenda','water'])
+ }
+ const frame=await displayFrame(undefined,{...chosen('agenda'),pinned:['agenda']},'',now,true)
+ assert.equal(frame.calendarIssue,'unavailable')
+ assert.deepEqual(frame.visible,['agenda'])
+ assert.ok(valid(frame.page,frameSize))
+})
+test('every order of up to four widgets tiles the remaining area without overlap',()=>{
+ let count=0
+ function check(order){
+  if(order.length){
+   const s=chosen(...order),slots=widgetSlots(s)
+   const layout=displayLayout(s)
+   const card={x:0,y:0,w:layout==='bottom'?800:600,h:layout==='right'?480:layout==='both'?360:384}
+   assert.equal(slots.length,order.length)
+   const panel=[card,...slots]
+   assert.equal(panel.reduce((n,r)=>n+r.w*r.h,0),800*480)
+   for(const [i,r] of panel.entries()){
+    assert.ok(r.x>=0&&r.y>=0&&r.x+r.w<=800&&r.y+r.h<=480&&r.w>0&&r.h>0)
+    if(['air','apod'].includes(r.kind))assert.equal(r.x,600)
+    for(const t of panel.slice(0,i))assert.ok(r.x>=t.x+t.w||t.x>=r.x+r.w||r.y>=t.y+t.h||t.y>=r.y+r.h)
+   }
+   count++
+  }
+  if(order.length<4)for(const k of widgets)if(!order.includes(k))check([...order,k])
+ }
+ check([])
+ assert.equal(count,47296)
 })
 test('settings refuse invalid dates, identifiers, rotations, rules and cost inputs',()=>{
  assert.deepEqual(settingsOf({...defaults}),defaults)
@@ -173,8 +226,7 @@ test('all new tiles fit the six-colour panel on the right, below and in both str
  const fields={apod:{title:'Nebula',date:'2026-12-18',credit:'NASA',video:true},air:{title:'Bern · BE',date:'1946',credit:'© swisstopo'},
  trip:tripFor('2026-12-18'),votes:{scope:'Bund',date:'2027-02-28',items:[],next:{title:'Drei Vorlagen',date:'2027-02-28'}},
  fuel:{price:1.665,at:now,comparison:{price:1.76,date:'2026-12-17',litres:26,net:2.29}},ski:{title:'Titlis',open:3,total:8,runs:'12/80 km',time:'14:00'},
- water:{degrees:7,at:now},warnings:[{rank:2,until:now+3600000,event:'Wind'}],avalanche:{region:'Davos',ratings:['2 · Mässig'],until:now+3600000},
- waste:[{collection:'Altpapier',day:'Morgen',start:'2026-12-19T07:00'}]}
+ water:{degrees:7,at:now},avalanche:{region:'Davos',ratings:['2 · Mässig'],until:now+3600000}}
  const page=new Uint8Array(frameSize)
  for(const [layout,n] of [['right',1],['right',2],['right',3],['bottom',1],['bottom',2],['bottom',3],['both',4]]){
   for(let i=0;i<keys.length;i++){

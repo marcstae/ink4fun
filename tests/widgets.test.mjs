@@ -5,6 +5,7 @@ import {settingsOf} from '../src/server/security.ts'
 import {sources,boardFrom,peakFor,weatherFrom,places,stations,snowFrom,snowStations} from '../src/server/sources.ts'
 import {widgetMarkup,widgetSlots} from '../src/server/widgets.ts'
 import {paint} from '../src/server/render.ts'
+import {line} from '../src/server/typeset.ts'
 import {frameSize,valid} from '../src/lib/panel.ts'
 import {peaks} from '../src/server/peaks.ts'
 
@@ -38,6 +39,56 @@ test('upgrade an existing display with Wikipedia without invalidating its order 
  assert.equal(displayLayout({...all,peak:false,agenda:false}),'both')
  assert.equal(displayLayout({...all,peak:false,agenda:false,departures:false}),'right')
  assert.equal(displayLayout({...defaults,layout:'right'}),'full')
+})
+test('one calendar uses the same title weight and blue time labels throughout, including all-day events',()=>{
+ const slots=[['Morgen','13:15','Kino'],['So 20.12.','Ganztags','Kino'],['So 27.12.','Ganztags','Kino']].map(([day,time,title])=>({day,time,title}))
+ const s={...all,order:['peak','news','agenda']}
+ const svg=widgetMarkup(s,{agenda:slots},now)
+ const glyphs=[...svg.matchAll(/<path fill="(\w+)" shape-rendering="crispEdges" transform="translate\([^)]+\)" d="([^"]+)"><title>([^<]+)<\/title>/g)]
+ const titles=glyphs.filter(g=>g[3]==='Kino')
+ assert.equal(titles.length,3)
+ assert.ok(titles.every(g=>g[1]==='black'&&line(0,0,176,'Kino','reading').includes(g[2])))
+ assert.deepEqual(glyphs.filter(g=>g[1]==='blue').map(g=>g[3]),['13:15','Ganztags','Ganztags'])
+ const later=widgetMarkup(s,{agenda:[...slots,{day:'Mo 28.12.',time:'12:30',title:'Mittag'}]},now)
+ for(const x of [0,200,400])assert.ok(later.includes(line(x,51,176,'Kino','reading')))
+ const data=[{...slots[0],time:'Ganztags',title:'Weihnachtsessen mit der Familie'},
+  {day:'Sa 26.12.',time:'19:00',title:'Volleyball'},{day:'Sa 26.12.',time:'21:15',title:'Spieleabend'},slots[2]]
+ const words=widgetMarkup(s,{agenda:data},now).replace(/<[^>]+>/g,' ').replace(/\s+/g,' ')
+ assert.match(words,/Weihnachtsessen mit der Familie/)
+ assert.match(words,/Volleyball.*Spieleabend.*Kino/)
+})
+test('a tall calendar fills spare space with a whole month, never at the expense of events',()=>{
+ const s={...all,order:['agenda']}
+ const rows=['Heute','Morgen','So 20.12.','Mo 21.12.','Di 22.12.'].map((day,i)=>({day,time:i?'Ganztags':'Jetzt',title:'Termin '+i}))
+ const view=(agenda,date=now)=>widgetMarkup(s,{agenda},date)
+ const three=[...rows.slice(0,2),{...rows[2],title:'Schlittenfahren in Engelberg'}]
+ for(const date of ['2026-12-31','2027-01-31','2027-02-28']){
+  const svg=view(three,Date.parse(date+'T10:00Z'))
+  assert.match(svg,/Engelberg/)
+  assert.match(svg,/<path fill="blue"[^>]*><title>Jetzt<\/title>/)
+  assert.match(svg,/<circle [^>]*fill="red"/)
+  assert.ok(svg.includes('<title>'+Number(date.slice(8))+'</title>'))
+ }
+ assert.match(view(rows.slice(0,4)),/Dezember 2026/)
+ assert.match(view(rows),/Termin 4/)
+ assert.doesNotMatch(view(rows),/Dezember 2026/)
+})
+test('Swiss cross is white on red and the SLF chart uses a complete, ordered 24-hour series',async()=>{
+ const page=new Uint8Array(frameSize).fill(0x11)
+ const s={...defaults,votes:true,layout:'both'}
+ const votes={date:'2026-12-18',scope:'Schweiz',items:[{title:'Test',yes:50}]}
+ await paint(page,widgetMarkup(s,{votes},now))
+ const pixel=(x,y)=>page[(396+y)*400+((12+x)>>1)]>>(x%2?0:4)&15
+ for(const x of [5,11,17])for(const y of [5,11,17])assert.equal(pixel(x,y),x===11||y===11?1:3)
+ const samples=Array.from({length:25},(_,i)=>reading(60*i,i+26))
+ const render=snow=>widgetMarkup({...defaults,snow:true,layout:'both'},{snow},now)
+ const complete=snowFrom(gauge,samples,now)
+ assert.deepEqual(complete.history,samples.map(v=>v.HS).reverse())
+ assert.match(render(complete),/<polyline/)
+ const gap=snowFrom(gauge,samples.toSpliced(12,1),now)
+ assert.equal(gap.change,-24)
+ assert.doesNotMatch(render(gap),/<polyline/)
+ assert.doesNotMatch(render(snowFrom(gauge,samples.slice(0,24),now)),/24 h|polyline/)
 })
 test('calendar, headlines and measurements fit all placements and do not touch a card',async()=>{
  for(const k of widgets.slice(0,6)){
@@ -93,10 +144,25 @@ test('forecast states, real Swiss coordinates, delays and cancelled departures',
 })
 test('places and stops use separate, stable choices and keep the canton',async t=>{
  t.mock.method(globalThis,'fetch',async url=>Response.json(url.includes('opendata')?
-  {stations:[{id:null,name:'Ohne ID'},{id:'8500564',name:station.station},{id:'8500564',name:station.station}]}:
+  {stations:[null,{id:null,name:'Ohne ID'},{id:'8500564',name:station.station},{id:'8500564',name:station.station}]}:
   {results:['Rüfenach','Rüfenacht','Rüfenach'].map((name,i)=>({name,latitude:47,longitude:8,admin1:i===1?'Kanton Bern':'Kanton Aargau',country_code:'CH'}))}))
  assert.deepEqual(await stations('Rüfenach'),[station])
  assert.deepEqual((await places('Rüfenach')).map(p=>[p.location,p.region]),[['Rüfenach','Aargau'],['Rüfenacht','Bern']])
+})
+test('a congested departure board keeps the line and uses the right day even across midnight',()=>{
+ const s={...all,order:['departures','peak']}
+ const at=Date.parse('2026-12-18T22:56Z')
+ const rows=[{time:at+600000,line:'IR15',platform:'8 AB',delay:123,to:'Genève-Aéroport'},
+  {time:at+25*3600000,line:'S14',platform:'12',delay:0,to:'Luzern'}]
+ const svg=widgetMarkup(s,{departures:{at,rows}},at)
+ for(const text of ['+1T 00:06','+123','IR15','Genève-Aéroport','+2T 00:56','S14'])assert.ok(svg.includes(text))
+ assert.doesNotMatch(svg,/\.\.\./)
+})
+test('a short SRF ending stays with the surrounding headline',()=>{
+ const s={...all,order:['peak','news','agenda']}
+ const svg=widgetMarkup(s,{news:{title:'Spital Wetzikon – Stadt bietet Angestellten nun Unterstützung',date:now}},now)
+ assert.doesNotMatch(svg,/<title>nun<|\.\.\./)
+ assert.match(svg.replace(/<[^>]+>/g,' ').replace(/\s+/g,' '),/Stadt bietet Angestellten nun Unterstützung/)
 })
 test('a slow first SRF response is used and a temporary feed failure keeps the last valid story',async t=>{
  let requests=0

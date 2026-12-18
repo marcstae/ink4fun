@@ -1,5 +1,11 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
+import {mkdtempSync,rmSync,writeFileSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+import {defaults} from '../src/lib/model.ts'
+import {displayFrame} from '../src/server/widgets.ts'
+import {lockCalendar} from '../src/server/security.ts'
 import {calendarLink,readAgenda} from '../src/server/calendar.ts'
 import {agenda} from '../src/server/agenda.mjs'
 const cal=items=>['BEGIN:VCALENDAR','VERSION:2.0',...items.flatMap(text=>['BEGIN:VEVENT',...text.split('|'),'END:VEVENT']),'END:VCALENDAR'].join('\r\n')
@@ -52,8 +58,32 @@ test('far-away yearly events and recurring exceptions are bounded by count, not 
  assert.equal(slots.length,32)
  assert.equal(slots[1].start,'2030-11-08T00:00')
 })
-test('only the collection kind is retained in anonymous mode, never for private events',()=>{
- const slots=agenda(cal(['UID:paper|DTSTART;VALUE=DATE:20261225|SUMMARY:Altpapier vor dem Haus',
-  'UID:secret|CLASS:PRIVATE|DTSTART;VALUE=DATE:20261225|SUMMARY:Karton']),now,true)
- assert.deepEqual(slots.map(v=>[v.title,v.collection]),[['Belegt','Altpapier'],['Belegt',undefined]])
+test('anonymous mode reveals no words from the event name',()=>{
+ const [slot]=agenda(cal(['UID:private|DTSTART;VALUE=DATE:20261225|SUMMARY:Papier zum Bahnhof bringen']),now,true)
+ assert.equal(slot.title,'Belegt')
+ assert.doesNotMatch(JSON.stringify(slot),/Papier|Bahnhof/)
+})
+test('a new calendar refreshes on preview, coalesces reads and retries empty results after a minute',async t=>{
+ const dir=mkdtempSync(join(tmpdir(),'e2l-calendar-'))
+ const old=process.env.LOVE_DIR
+ t.after(()=>{if(old===undefined)delete process.env.LOVE_DIR;else process.env.LOVE_DIR=old;rmSync(dir,{recursive:true,force:true})})
+ process.env.LOVE_DIR=dir
+ writeFileSync(join(dir,'server.json'),JSON.stringify({internal:'0'.repeat(64),calendarKey:'1'.repeat(64)}))
+ const encrypted=lockCalendar('https://caldav.icloud.com/published/2/'+'a'.repeat(32))
+ let calls=0,feed=cal([])
+ t.mock.method(globalThis,'fetch',async()=>{calls++;return new Response(feed,{status:feed?200:503})})
+ const read=(sec,preview=false,busy=false)=>displayFrame(undefined,{...defaults,layout:'both',agenda:true,peak:true,busy},encrypted,now+sec*1000,preview)
+ assert.equal((await read(0)).calendarIssue,'empty')
+ assert.equal((await read(30)).calendarIssue,'empty')
+ assert.equal(calls,1)
+ feed=data
+ for(const frame of await Promise.all([read(31,true),read(31,true),read(32)]))assert.ok(frame.visible.includes('agenda'))
+ assert.equal(calls,2)
+ feed=cal([])
+ assert.equal((await read(33,false,true)).calendarIssue,'empty')
+ feed=data
+ assert.ok((await read(93,false,true)).visible.includes('agenda'))
+ feed=''
+ assert.ok((await read(94,true)).visible.includes('agenda'))
+ assert.equal((await read(3000,true)).calendarIssue,'unavailable')
 })

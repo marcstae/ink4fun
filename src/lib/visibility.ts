@@ -8,24 +8,29 @@ export function eligibleWidgets(s:Settings,now:number){
  const days=dayIndex(s.eventDate)-dayIndex(day)
  return s.order.filter(k=>{
   if(!s[k]||k==='countdown'&&!(days>=0))return false
-  if(!s.smart)return true
+  if(!s.smart||s.pinned.includes(k))return true
   switch(k){
    case 'departures':return !weekend&&hour>=6&&hour<9
    case 'snow':case 'ski':case 'avalanche':return month>=11||month<=4
    case 'water':return month>=5&&month<=9
-   case 'waste':return hour>=18
    case 'countdown':return days<=30
    default:return true
   }
  })
 }
-// Reserve a daily change after urgent information. Keep the chosen order within the selection.
+// Reserve pins first, without moving them out of the user's chosen order.
 export function todayOrder(s:Settings,available:Widget[],day:string){
- if(!s.smart||available.length<=widgetLimit)return available.slice(0,widgetLimit)
- const priority:Widget[]=['warnings','avalanche','waste','departures','countdown']
- const first=priority.filter(k=>available.includes(k))
- const fixed=[...first,...available.filter(k=>!first.includes(k))].slice(0,widgetLimit-1)
- const rest=available.filter(k=>!fixed.includes(k))
- const pick=rest[dayIndex(day)%rest.length]
- return available.filter(k=>fixed.includes(k)||k===pick)
+ if(available.length<=widgetLimit)return available
+ const fixed=available.filter(k=>s.pinned.includes(k))
+ const rest=available.filter(k=>!s.pinned.includes(k))
+ const room=widgetLimit-fixed.length
+ if(!s.smart||!room)fixed.push(...rest.slice(0,room))
+ else{
+  const priority:Widget[]=['avalanche','departures','countdown']
+  const first=priority.filter(k=>rest.includes(k))
+  fixed.push(...[...first,...rest.filter(k=>!first.includes(k))].slice(0,room-1))
+  const rotating=rest.filter(k=>!fixed.includes(k))
+  fixed.push(rotating[dayIndex(day)%rotating.length])
+ }
+ return available.filter(k=>fixed.includes(k))
 }

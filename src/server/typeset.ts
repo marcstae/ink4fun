@@ -36,7 +36,7 @@ function decode(encoded:string){
  return {glyphs,cap:b[13]}
 }
 const fonts=Object.fromEntries(Object.entries(bitmapFonts).map(([key,value])=>[key,decode(value)])) as Record<Face,ReturnType<typeof decode>>
-export const leading={caption:17,label:17,body:19,strong:19,lead:23,title:27,value:37,hero:44,greeting:35,signature:21}
+export const leading={caption:17,label:17,body:19,strong:19,reading:23,lead:23,title:29,value:37,hero:44,greeting:35,signature:21}
 
 const clean=(text:string)=>text.normalize('NFC').replace(/\s+/g,' ').trim().replace(/[‑–—−]/g,'-')
  .replace(/[’‘]/g,"'").replace(/[“”„]/g,'"').replace(/…/g,'...').replace(/œ/g,'oe').replace(/Œ/g,'OE')

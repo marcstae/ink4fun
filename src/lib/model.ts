@@ -12,20 +12,23 @@ export type SnowStation={snowId:string;snowStation:string}
 export const widgetTitles={
  weather:'Wetter',agenda:'Kalender',news:'SRF News',departures:'ÖV-Abfahrten',peak:'Gipfel des Tages',snow:'Schneehöhe',
  countdown:'Countdown',animal:'Otter & Ente',apod:'NASA · Bild des Tages',air:'Luftbild von 1946',trip:'Ausflugsidee',
- fuel:'Villoel · Bleifrei 95',votes:'Abstimmungen',ski:'Skigebiet',avalanche:'Lawinenbulletin',warnings:'Wetterwarnungen',water:'Wassertemperatur',waste:'Abfallkalender'
+ fuel:'Villoel · Bleifrei 95',votes:'Abstimmungen',ski:'Skigebiet',avalanche:'Lawinenbulletin',water:'Wassertemperatur'
 }
 export type Widget=keyof typeof widgetTitles
 export const widgets=Object.keys(widgetTitles) as Widget[]
 export const symbols={heart:'Herz',cake:'Geburtstag',tree:'Weihnachten',plane:'Reise',star:'Stern',calendar:'Kalender'}
 export const cantons='AG AI AR BE BL BS FR GE GL GR JU LU NE NW OW SG SH SO SZ TG TI UR VD VS ZG ZH'.split(' ')
 export const widgetLimit=4
+export function validDay(value:unknown):value is string{
+ return typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value)&&Number.isFinite(Date.parse(value))&&new Date(value).toISOString().startsWith(value)
+}
 export type Resort={skiId:string;resort:string}
 export type Area={avalancheId:string;avalancheRegion:string}
 export type WaterStation={waterId:string;waterStation:string}
 export type Municipality={townId:string;town:string;canton:string}
 export interface Settings extends Place,Station,SnowStation,Resort,Area,WaterStation,Municipality,Record<Widget,boolean> {
  layout:Layout; busy:boolean; order:Widget[]
- smart:boolean
+ smart:boolean; pinned:Widget[]
  event:string; eventDate:string; symbol:keyof typeof symbols; pet:'otter'|'duck'|'both'
  compare:boolean; detourKm:number; consumption:number; fillLitres:number
  level:'ch'|'canton'|'town'
@@ -34,8 +37,8 @@ export const defaults:Settings={layout:'full',weather:false,news:false,peak:fals
  ...profile.defaults,station:'',stationId:'',snow:false,snowId:'',snowStation:'',order:[...widgets],
  countdown:false,event:'',eventDate:'',symbol:'heart',animal:false,pet:'both',apod:false,air:false,trip:false,
  fuel:false,compare:false,votes:false,level:'ch',townId:'',town:'',
- ski:false,skiId:'',resort:'',avalanche:false,avalancheId:'',avalancheRegion:'',warnings:false,water:false,waterId:'',waterStation:'',waste:false,
- smart:false}
+ ski:false,skiId:'',resort:'',avalanche:false,avalancheId:'',avalancheRegion:'',water:false,waterId:'',waterStation:'',
+ smart:false,pinned:[]}
 export function displayLayout(s:Settings):Layout{
  const keys=s.order.filter(k=>s[k])
  if(!keys.length||s.layout==='full')return 'full'

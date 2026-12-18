@@ -16,6 +16,25 @@ const icon=(x:number,y:number,size:number,key:Settings['symbol'])=>'<g transform
 const months=['Januar','Februar','März','April','Mai','Juni','Juli','August','September','Oktober','November','Dezember']
 export const dateText=(day:string)=>Number(day.slice(8,10))+'. '+months[Number(day.slice(5,7))-1]
 
+export const monthText=(day:string)=>months[Number(day.slice(5,7))-1]+' '+day.slice(0,4)
+export function monthGrid(day:string,w:number,top:number,h:number){
+ const date=new Date(day)
+ const first=new Date(day.slice(0,8)+'01')
+ const offset=(first.getUTCDay()+6)%7
+ const count=new Date(Date.UTC(date.getUTCFullYear(),date.getUTCMonth()+1,0)).getUTCDate()
+ // Keep the 24 px marker clear of adjacent weeks, even in a six-row month.
+ const step=Math.min(29,Math.floor((h-top-17)/Math.ceil((offset+count)/7)))
+ if(step<25)return ''
+ const middle=(i:number)=>Math.round(w*(i%7+.5)/7)
+ let svg=['Mo','Di','Mi','Do','Fr','Sa','So'].map((label,i)=>line(middle(i),top,24,label,'label','blue','middle')).join('')
+ for(let i=0;i<count;i++){
+  const x=middle(offset+i),y=top+(1+Math.floor((offset+i)/7))*step,today=i+1===date.getUTCDate()
+  if(today)svg+='<circle cx="'+x+'" cy="'+(y+5)+'" r="12" fill="red"/>'
+  svg+=line(x,y,22,String(i+1),today?'strong':'body',today?'white':'black','middle')
+ }
+ return svg
+}
+
 export function countdown(s:Settings,day:string,w:number,h:number){
  const n=dayIndex(s.eventDate)-dayIndex(day)
  const amount=n===0?'Heute':n===1?'1 Tag':n+' Tage'
@@ -24,7 +43,7 @@ export function countdown(s:Settings,day:string,w:number,h:number){
  if(w>500){
   const size=h-6
   const title=paragraph(size+12,0,w-size-245,h-26,s.event,['title','lead','strong'])
-  const y=Math.max(3,Math.floor((h-title.height-20)/2))
+  const y=Math.max(5,Math.floor((h-title.height-20)/2))
   return icon(0,3,size,s.symbol)+'<g transform="translate(0 '+y+')">'+title.svg+'</g>'+
    line(size+12,y+title.height+4,w-size-245,when)+line(w,h/2-13,235,amount,width(amount,'hero')<235?'hero':'value','black','end')
  }
@@ -44,7 +63,7 @@ export function animal(s:Settings,day:string,code:number|undefined,w:number,h:nu
  const n=dayIndex(day)
  const duck=s.pet==='duck'||s.pet==='both'&&n%2===1
  const cell=(s.pet==='both'?Math.floor(n/2):n)%8+(duck?8:0)
- const weather=code===undefined?'cloud':code<=1?'sun':code>=71&&code<=77||code===85||code===86?'snow':code>=51?'rain':'cloud'
+ const weather=code===undefined?'cloud':code<=1?'sun':code>=68&&code<=77||code===85||code===86?'snow':code>=51?'rain':'cloud'
  const date=new Date(day)
  const weekday=['Sonntag','Montag','Dienstag','Mittwoch','Donnerstag','Freitag','Samstag'][date.getUTCDay()]
  const tall=w<200,large=h>300
@@ -53,16 +72,7 @@ export function animal(s:Settings,day:string,code:number|undefined,w:number,h:nu
  let svg=''
  if(large){
   svg=header('animal',w,weekday,String(date.getUTCFullYear()))+line(0,30,w,dateText(day),'title')
-  const first=new Date(day.slice(0,8)+'01')
-  const offset=(first.getUTCDay()+6)%7
-  const count=new Date(Date.UTC(date.getUTCFullYear(),date.getUTCMonth()+1,0)).getUTCDate()
-  const middle=(i:number)=>Math.round(w*(i%7+.5)/7)
-  svg+=['Mo','Di','Mi','Do','Fr','Sa','So'].map((label,i)=>line(middle(i),258,24,label,'label','blue','middle')).join('')
-  for(let i=0;i<count;i++){
-   const x=middle(offset+i),y=287+Math.floor((offset+i)/7)*29,today=i+1===date.getUTCDate()
-   if(today)svg+='<circle cx="'+x+'" cy="'+(y+5)+'" r="12" fill="red"/>'
-   svg+=line(x,y,22,String(i+1),today?'strong':'body',today?'white':'black','middle')
-  }
+  svg+=monthGrid(day,w,258,h)
  }else if(tall){
   const name=dateText(day)
   const stamp=width(weekday,'label')+width(name,'caption')<=w-37?name:name.replace(/( [A-Za-zÄÖÜäöü]{3}).+$/,'$1.')

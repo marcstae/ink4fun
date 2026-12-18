@@ -103,7 +103,9 @@ Jede Person wählt für ihren Rahmen **Vollbild** oder **Mit Widgets**. Die App 
 
 Der Countdown allein steht **unten**, Kalender und Wetter zusammen **rechts**. Bei drei oder vier sichtbaren Widgets nutzt der Rahmen **beide Ränder**.
 
-Von den **18 Widgets** passen bis zu vier gleichzeitig aufs Display. Beim fünften schaltet sich die automatische Auswahl ein. Sie berücksichtigt Tageszeit und Saison. So erscheinen ÖV-Abfahrten werktags von 06 bis 09 Uhr und die Schneehöhe im Winter. Bleiben mehr als vier passende Widgets übrig, wechselt der letzte Platz täglich.
+Von den **16 Widgets** passen bis zu vier gleichzeitig aufs Display. Unter **Immer anzeigen** reservierst du Plätze für deine Favoriten. Der Kalender bekommt beim Einschalten automatisch einen Platz, sofern noch einer frei ist. So bleibt er auch an Tagen ohne Termine sichtbar.
+
+Beim fünften Widget schaltet sich die automatische Auswahl ein. Vor dem Speichern kannst du festlegen, was bleiben soll. Die übrigen Plätze richten sich nach Tageszeit, Saison und Reihenfolge. So erscheinen ÖV-Abfahrten werktags von 06 bis 09 Uhr und die Schneehöhe im Winter. Bei mehr passenden Widgets als freien Plätzen wechselt der letzte freie Platz täglich.
 
 <details>
 <summary>Widgets sortieren, Kalender einrichten und die Akkulaufzeit sehen</summary>
@@ -113,7 +115,7 @@ Von den **18 Widgets** passen bis zu vier gleichzeitig aufs Display. Beim fünft
   <img src="docs/bilder/laufzeit.webp" width="314" alt="Der Displaystatus erklärt die Prognose, Abrufzeiten, Bildwechsel und Updates">
 </p>
 
-Unter **Display → Mit Widgets → Sortieren** kannst du die Reihenfolge durch Ziehen oder mit den Pfeilen ändern. Die Vorschau zeigt das Ergebnis vor dem Speichern.
+Unter **Display → Mit Widgets → Sortieren** kannst du die Reihenfolge durch Ziehen oder mit den Pfeilen ändern. Die Vorschau zeigt dir die aktuelle Auswahl und ruft den Kalender neu ab. **Speichern** wird aktiv, sobald du etwas änderst.
 
 Der Kalender liest einen iCloud-Freigabelink oder eine iCal-Adresse von Google Kalender. Tage ohne Termine überspringt er. Mit **Anonyme Anzeige** wird aus «18:30 Kino am See» auf dem Rahmen «18:30 Belegt». Wer den Freigabelink kennt, kann den Kalender weiterhin lesen. Bewahre ihn vertraulich auf.
 

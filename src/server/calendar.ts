@@ -11,7 +11,7 @@ export function calendarLink(input:unknown){
  check((apple||google)&&!/[\r\n]/.test(link),'Bitte einen iCloud-Link oder die iCal-Adresse von Google Kalender einfügen.')
  return link
 }
-export type Slot={title:string;collection?:string;day:string;time:string;start:string;finish:string}
+export type Slot={title:string;day:string;time:string;start:string;finish:string;at:number;until:number}
 export function readAgenda(calendar:string,now:number,busy:boolean){
  // Arbitrary recurrence rules must not hold up delivery. Terminate slow imports off the main thread.
  return new Promise<Slot[]>((resolve,reject)=>{
@@ -19,6 +19,6 @@ export function readAgenda(calendar:string,now:number,busy:boolean){
   const timer=setTimeout(()=>{void worker.terminate();reject(new Error('Kalender zu komplex'))},2200)
   worker.once('message',resolve)
   worker.once('error',()=>reject(new Error('Kalender ungültig')))
-  worker.once('exit',code=>{clearTimeout(timer);if(code!==0)reject(new Error('Kalender gestoppt'))})
+  worker.once('exit',code=>{clearTimeout(timer);if(code)reject(new Error('Kalender gestoppt'))})
  })
 }

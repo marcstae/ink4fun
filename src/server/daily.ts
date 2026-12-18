@@ -55,12 +55,13 @@ export type DayImage={title:string;link:string;date:string;credit:string;picture
 
 export async function photoForPanel(picture:Buffer){
  const source=sharp(picture,{limitInputPixels:16000000})
- const {format}=await source.metadata()
+ const {format,autoOrient}=await source.metadata()
  check(['jpeg','png','webp','avif'].includes(format))
- const {data,info}=await source.autoOrient().resize(128,128,{fit:'inside'}).flatten({background:'white'}).greyscale().raw().toBuffer({resolveWithObject:true})
+ const aspect=autoOrient.width/autoOrient.height
+ if(aspect<.45||aspect>2.5)return {}
+ const data=await source.autoOrient().resize(128,128,{fit:'inside'}).flatten({background:'white'}).greyscale().raw().toBuffer()
  // A video or a mostly white slide with small chart labels stays in the linked article.
- const aspect=info.width/info.height
- if(aspect<.45||aspect>2.5||data.every(v=>v===data[0])||data.filter(v=>v>=240).length>data.length*.75)return {}
+ if(data.every(v=>v===data[0])||data.filter(v=>v>=240).length>data.length*.75)return {}
  return {picture,aspect}
 }
 export async function historical(day:string):Promise<DayImage>{
@@ -75,16 +76,18 @@ export function nasaFrom(html:string,day:string){
  const section=html.slice(html.lastIndexOf('smd-embed-post__heading')).split('</table>')[0]
  const title=plain(section.match(/<h2\b[^>]*>([\s\S]+?)<\/h2>/i)?.[1]||'')
  const meta=(key:string)=>plain(section.split(key+':</th>')[1]?.split('</td>')[0]||'')
- const date=new Date(meta('Date')+' UTC').toISOString().slice(0,10)
+ const published=meta('Date')
+ const date=new Date(published+' UTC').toISOString().slice(0,10)
+ // Date silently rolls an invalid leap day into March.
+ const printedDay=published.match(/\b(\d{1,2})(?:,? \d{4})?$/)?.[1]
+ if(printedDay)check(Number(printedDay)===Number(date.slice(8)))
  const credit=meta('Credit')||meta('Image Credit')||'NASA APOD'
  check(title&&dayIndex(day)-dayIndex(date)>=0&&dayIndex(day)-dayIndex(date)<=1)
  const link=section.match(/href="(https:\/\/science\.nasa\.gov\/image-article\/apod-[a-z0-9-]+\/)"/i)?.[1]||apod
+ if(/<(?:iframe|video)\b/i.test(section))return {title,date,credit,link,src:'',video:true}
  const src=section.match(/<img\b[^>]*\bsrc="(https:\/\/assets\.science\.nasa\.gov\/[^"?]+)"/i)?.[1]||
   section.match(/<img\b[^>]*\bsrc="(https:\/\/assets\.science\.nasa\.gov\/[^"?]+)\?/i)?.[1]
- if(!src){
-  check(/<(?:iframe|video)\b/i.test(section))
-  return {title,date,credit,link,src:'',video:true}
- }
+ check(src)
  const url=new URL(src)
  check(url.origin==='https://assets.science.nasa.gov'&&/\.(?:jpe?g|png|webp)$/i.test(url.pathname))
  if(url.pathname.startsWith('/dynamicimage/'))url.search='w=800&h=800&fit=clip'

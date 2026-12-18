@@ -1,7 +1,7 @@
 import {readFileSync} from 'node:fs'
 import path from 'node:path'
 import {createHash, createHmac, scrypt, timingSafeEqual, randomBytes, createCipheriv,createDecipheriv} from 'node:crypto'
-import {sender,recipient,isPerson,defaults,widgets,symbols,cantons,widgetLimit,validFuel,type Person,type Settings,type Widget} from '../lib/model.ts'
+import {sender,recipient,isPerson,defaults,widgets,symbols,cantons,widgetLimit,validDay,validFuel,type Person,type Settings,type Widget} from '../lib/model.ts'
 import type {PocketID} from './pocketid.ts'
 type UserConfig={salt:string;password:string;device:string}
 type ServerConfig={internal:string;proofKey:string;calendarKey:string;users:Record<Person,UserConfig>;pocketId?:PocketID}
@@ -88,6 +88,9 @@ export function unlockCalendar(value:string){
 export function settingsOf(input:unknown):Settings{
  check(!!input&&typeof input==='object'&&!Array.isArray(input))
  const s={...defaults,...input} as Settings&{wiki?:boolean;when?:Partial<Record<Widget,string>>;rotate?:Widget[]}
+ // Keep the relative order of existing displays when retiring a widget.
+ const retired=(k:string)=>k==='waste'||k==='warnings'
+ if(Array.isArray(s.order))s.order=s.order.filter(k=>!retired(k))
  if(typeof s.wiki==='boolean'&&Array.isArray(s.order)&&s.order.length===4&&s.order.some((k:string)=>k==='wiki')){
   Object.assign(s,{peak:s.wiki,departures:false,region:'',station:'',stationId:'',
    order:[...s.order.map((k:string)=>k==='wiki'?'peak':k),'departures']})
@@ -108,18 +111,20 @@ export function settingsOf(input:unknown):Settings{
  check(typeof s.snowStation==='string'&&s.snowStation.length<=120&&typeof s.snowId==='string'&&(!s.snowId||/^[A-Z0-9]{3,8}$/.test(s.snowId)))
  check(!s.snow||s.layout==='full'||(s.snowId&&s.snowStation.trim()),'Bitte eine SLF-Messstation auswählen.')
  check(Array.isArray(s.order)&&s.order.length===widgets.length&&widgets.every(k=>s.order.includes(k)))
- // Old settings are accepted on read, but only the single switch survives the next save.
+ if(!Object.hasOwn(input,'pinned')&&s.agenda)s.pinned=['agenda']
+ check(Array.isArray(s.pinned)&&s.pinned.length<=widgetLimit&&new Set(s.pinned).size===s.pinned.length&&s.pinned.every(k=>widgets.includes(k)))
+ s.pinned=s.pinned.filter(k=>s[k])
+ // Read the old scheduling rules, but store only the current preferences.
  const {when={},rotate=[]}=s
  check(when&&typeof when==='object'&&!Array.isArray(when)&&Object.entries(when).every(([k,r])=>
-  widgets.includes(k as Widget)&&['always','winter','summer','week','morning','weekend','evening','month','eve','data'].includes(r)&&
+  (widgets.includes(k as Widget)||retired(k))&&['always','winter','summer','week','morning','weekend','evening','month','eve','data'].includes(r)&&
   (r!=='month'||k==='countdown')&&(r!=='eve'||k==='waste')))
- check(Array.isArray(rotate)&&rotate.length===new Set(rotate).size&&rotate.every(k=>widgets.includes(k)))
+ check(Array.isArray(rotate)&&rotate.length===new Set(rotate).size&&rotate.every(k=>widgets.includes(k)||retired(k)))
  if(!Object.hasOwn(input,'smart')){
   const chosen=s.order.filter(k=>s[k])
-  s.smart=chosen.length>widgetLimit||chosen.some(k=>rotate.includes(k)||k!=='warnings'&&!!when[k]&&when[k]!=='always')
+  s.smart=chosen.length>widgetLimit||chosen.some(k=>rotate.includes(k)||!!when[k]&&when[k]!=='always')
  }
- check(typeof s.event==='string'&&s.event.length<=48&&typeof s.eventDate==='string'&&(!s.eventDate||
-  /^20\d\d-\d\d-\d\d$/.test(s.eventDate)&&Number.isFinite(Date.parse(s.eventDate))&&new Date(s.eventDate).toISOString().startsWith(s.eventDate)))
+ check(typeof s.event==='string'&&s.event.length<=48&&(s.eventDate===''||validDay(s.eventDate)&&s.eventDate.startsWith('20')))
  check(!s.countdown||s.layout==='full'||(s.event.trim()&&s.eventDate),'Bitte einen Namen und ein Datum wählen.')
  check(typeof s.symbol==='string'&&Object.hasOwn(symbols,s.symbol)&&['otter','duck','both'].includes(s.pet))
  check(typeof s.compare==='boolean'&&validFuel(s),'Bitte Strecke, Verbrauch und Tankmenge prüfen.')

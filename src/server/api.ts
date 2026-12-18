@@ -129,9 +129,10 @@ async function route(req:Request,parts:string[]){
    const calendar=q.calendar===undefined?undefined:lockCalendar(calendarLink(q.calendar))
    if(action==='display-preview'){
      const current=await rpc<{calendar:string;data:string}>('preview',{session})
-     const {png,visible}=await displayPreview(settings,calendar??current.calendar,current.data)
+     const {png,visible,calendarIssue}=await displayPreview(settings,calendar??current.calendar,current.data)
      const image=media(png)
      image.headers.set('X-Widgets',visible.join(','))
+     if(calendarIssue)image.headers.set('X-Calendar',calendarIssue)
      return image
    }
    const result=await rpc('settings',{session,settings,calendar})
