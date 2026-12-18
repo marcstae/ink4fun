@@ -1,0 +1,301 @@
+import assert from 'node:assert/strict'
+import {readFileSync} from 'node:fs'
+import {execFileSync} from 'node:child_process'
+import {randomUUID} from 'node:crypto'
+import {DatabaseSync} from 'node:sqlite'
+import {setTimeout as delay} from 'node:timers/promises'
+import {handle} from '../src/server/api.ts'
+import {appOrigin,sha} from '../src/server/security.ts'
+import {sender,recipient,defaults} from '../src/lib/model.ts'
+import sharp from 'sharp'
+import {assetPack,assetPath,includedUploads} from '../src/server/render.ts'
+import {block,valid} from '../src/lib/panel.ts'
+assert.match(process.env.LOVE_DIR||'',/^\.build\/test-[a-zA-Z0-9-]+$/)
+assert.match(process.env.PB_ORIGIN||'',/^http:\/\/127\.0\.0\.1:824[1-9]$/)
+const access=JSON.parse(readFileSync(process.env.LOVE_DIR+'/access.json'))
+const cookies={}
+const send=async(path,user,body,extra={},expected=200)=>{
+ const headers={origin:appOrigin(),'Content-Type':'application/json',...extra}
+ if(path==='device')headers.Authorization='Bearer '+access[user].device
+ else if(cookies[user])headers.Cookie=cookies[user]
+ const req=new Request(appOrigin()+'/api/'+path,{headers,method:body?'POST':'GET',body:body&&JSON.stringify(body)})
+ const res=await handle(req,path.split('?')[0].split('/'))
+ if(res.status!==expected)throw new Error(path+' expected '+expected+', got '+res.status+' '+(res.headers.get('Content-Type')?.includes('json')?JSON.stringify(await res.json()).slice(0,170):''))
+ return res
+}
+const read=async(...args)=>(await send(...args)).json()
+const state=async who=>read('state',who)
+const delivery=async who=>{
+ const res=await send('device',who)
+ const data=Buffer.from(await res.arrayBuffer())
+ const card={id:res.headers.get('x-card'),proof:res.headers.get('x-proof'),hash:res.headers.get('x-hash'),wait:0}
+ assert.equal(sha(data),card.hash)
+ assert.equal(data.length,192000)
+ return {card,data}
+}
+await send('state',sender,null,{},401)
+await send('image/m25?format=sticker',sender,null,{},401)
+await send('cutout',sender,{sticker:'bad'},{},401)
+await send('login',sender,{}, {origin:'https://different.invalid'},403)
+for(const user of [sender,recipient]){
+ const res=await send('login',user,{user,password:access[user].password})
+ const cookie=res.headers.get('set-cookie')
+ assert.match(cookie,/HttpOnly/)
+ cookies[user]=cookie.split(';')[0]
+ const me=await state(user)
+ assert.equal(me.me,user);assert.equal(me.phase,0,'Bitte eine frische Testdatenbank verwenden.')
+}
+const start=await delivery(recipient)
+const empty=await delivery(sender)
+assert.equal(start.card.id,'welcome')
+assert.equal(empty.card.id,'white')
+assert.ok(empty.data.every(v=>v===17))
+await send('device',recipient,empty.card,{},403)
+const settings={...defaults,layout:'both',agenda:true,peak:true}
+await send('settings',sender,{settings})
+assert.equal((await delivery(sender)).card.hash,empty.card.hash)
+await send('settings',sender,{settings:defaults})
+await send('device',recipient,start.card)
+await send('device',sender,empty.card)
+assert.ok((await state(sender)).ready)
+await send('device',sender,null,{'X-Visible':empty.card.hash},204)
+const low={'X-Power':'low','X-Battery':'10'}
+await send('device',sender,null,{...low,'X-Battery':'11'},400)
+const reserve=await send('device',sender,null,low,204)
+assert.ok(!reserve.headers.has('X-Card'))
+const sleeping=await state(sender)
+assert.equal(sleeping.phase,0)
+assert.equal(sleeping.device.power,'low')
+assert.equal(sleeping.device.runtimeHours,0)
+assert.ok(!sleeping.ready&&!('batteryLog' in sleeping))
+const db=new DatabaseSync(process.env.LOVE_DIR+'/pb_data/data.db',{readOnly:true})
+const log=user=>JSON.parse(db.prepare('SELECT batteryLog FROM love_people WHERE person=?').get(user).batteryLog||'[]').map(p=>p[1])
+for(const [mode,level] of [['battery',10],['usb',46],['usb',49],['battery',48],['live',47]]){
+ await send('device',sender,null,{'X-Power':mode,'X-Battery':String(level)})
+}
+assert.deepEqual(log(sender),[10,-1,48])
+assert.deepEqual(log(recipient),[])
+db.close()
+await send('device',sender,empty.card)
+assert.ok((await state(sender)).ready)
+console.log('Anmeldung, Origin, Gerätebindung, Startbilder und Leerlauf OK')
+const bytes=await assetPack('m24')
+bytes[42]=0x33
+const first={kind:'post',request:randomUUID(),due:0,title:'Probe',phase:0,data:Buffer.from(bytes).toString('base64')}
+await send('publish',sender,first,{},409)
+await send('publish',recipient,{...first,data:'bad'}, {},400)
+const post=await read('publish',recipient,first)
+assert.equal(post.id,(await read('publish',recipient,first)).id)
+await send('publish',recipient,{...first,title:'Konflikt'}, {},409)
+assert.equal((await state(sender)).phase,2)
+assert.equal((await state(recipient)).phase,4)
+assert.equal((await delivery(recipient)).card.id,'welcome')
+const firstFrame=await delivery(sender)
+assert.equal((await state(recipient)).entries.find(e=>e.id===post.id).onDisplay,false)
+assert.equal(firstFrame.card.id,post.id)
+assert.deepEqual(firstFrame.data,Buffer.from(block(bytes,800)))
+await send('device',sender,empty.card,{},409)
+await send('device',sender,firstFrame.card)
+for(const user of [sender,recipient]){
+ const account=await state(user)
+ assert.equal(account.entries.find(e=>e.id===post.id).onDisplay,true)
+ assert.ok(!('recipient' in account))
+}
+assert.equal((await state(sender)).phase,2)
+const reply=await read('publish',sender,{...first,phase:2,title:'Antwort',request:randomUUID()})
+const back=await delivery(recipient)
+assert.equal(back.card.id,reply.id)
+assert.equal((await state(sender)).phase,4)
+assert.equal((await state(sender)).entries.find(e=>e.id===reply.id).shown,0)
+await send('device',recipient,back.card)
+assert.equal((await state(recipient)).phase,4)
+console.log('Erste Post, Idempotenz, Empfangsbestätigung und Antwort OK')
+const when=Math.ceil(Date.now()/60000)*60000+3600000
+const future={kind:'post',source:'m7',phase:4,request:randomUUID(),title:'Enten',due:when}
+const resetGift=(...extra)=>execFileSync(process.execPath,['tools/reset-gift.mjs',process.env.LOVE_DIR+'/pb_data/data.db','--restart-intro',...extra],{stdio:'pipe'})
+const scheduled=await read('publish',recipient,future)
+assert.throws(resetGift)
+assert.throws(()=>resetGift('--keep-planned=2'))
+assert.throws(()=>resetGift('--keep-planned=1','--clear-post=1'))
+resetGift('--keep-planned=1')
+assert.equal((await state(recipient)).phase,0)
+assert.equal((await delivery(sender)).card.id,'white')
+assert.equal((await delivery(recipient)).card.id,'welcome')
+await send('skip',sender,{phase:0})
+assert.equal((await state(recipient)).entries.find(e=>e.id===scheduled.id).due,when)
+assert.equal((await state(sender)).phase,4)
+assert.ok(!(await state(sender)).entries.some(e=>e.id===scheduled.id))
+assert.equal((await delivery(sender)).card.id,post.id)
+await send('image/'+scheduled.id,sender,null,{},404)
+await send('publish',recipient,{...future,request:randomUUID()}, {},409)
+const update={id:scheduled.id,version:1,due:when+60000,future:true}
+await send('reschedule',sender,update,{},404)
+await send('reschedule',recipient,update)
+await send('reschedule',recipient,update,{},409)
+await send('delete',recipient,{...update,version:2})
+const upload={kind:'motif',phase:4,request:randomUUID(),title:'Hai',category:'Insider',due:0,sticker:readFileSync(assetPath('m4')).toString('base64')}
+const entriesBefore=(await state(recipient)).entries
+await send('cutout',sender,{sticker:'bad'}, {},400)
+const cut=await send('cutout',sender,upload)
+assert.equal(cut.headers.get('Content-Type'),'image/webp')
+const cutout=Buffer.from(await cut.arrayBuffer())
+assert.deepEqual((await state(recipient)).entries,entriesBefore)
+for(const invalid of [{kind:'post'},{phase:0},{source:'m7'},{data:first.data},{due:when}]){
+ await send('publish',sender,{...upload,...invalid},{},400)
+}
+upload.sticker=cutout.toString('base64')
+const sticker=await read('publish',sender,upload)
+assert.equal((await read('publish',sender,upload)).id,sticker.id)
+assert.equal((await state(recipient)).entries.filter(e=>e.id===sticker.id&&e.category==='Insider').length,1)
+for(const format of ['original','sticker','thumb']){
+ const res=await send('image/'+sticker.id+'?format='+format,recipient)
+ assert.equal(res.headers.get('Content-Type'),'image/webp')
+ const result=Buffer.from(await res.arrayBuffer())
+ if(format==='thumb')assert.ok((await sharp(result).metadata()).height<=240)
+ else assert.deepEqual(result,cutout)
+}
+const stickerPack=Buffer.from(await (await send('image/'+sticker.id+'?format=pack',recipient)).arrayBuffer())
+assert.ok(valid(stickerPack))
+const sentSticker=await read('publish',sender,{...future,source:sticker.id,due:0,request:randomUUID()})
+await send('delete',recipient,{id:sticker.id,version:1,future:false},{},404)
+await send('delete',sender,{id:sticker.id,version:1,future:false})
+await send('image/'+sticker.id+'?format=original',recipient,null,{},404)
+assert.equal((await send('image/'+sentSticker.id+'?format=original',recipient)).headers.get('Content-Type'),'image/png')
+assert.deepEqual(Buffer.from(await (await send('image/'+sentSticker.id+'?format=pack',recipient)).arrayBuffer()),stickerPack)
+await send('delete',sender,{id:sentSticker.id,version:1,future:false})
+console.log('Vorschau ohne Speichern, Sticker in Originalgrösse, gemeinsame Kategorie und unabhängige Post OK')
+const publishMotif={...first,kind:'motif',phase:4,request:randomUUID()}
+for(const category of [false,'','ALLE','a'.repeat(37),'x\ny'])await send('publish',recipient,{...publishMotif,category},{},400)
+const motif=await read('publish',recipient,{...publishMotif,category:'  Zum   Lachen  '})
+assert.ok((await state(sender)).entries.some(e=>e.id===motif.id&&e.category==='Zum Lachen'))
+await send('publish',recipient,{...publishMotif,category:'Tiere'},{},409)
+await send('delete',sender,{id:motif.id,future:false,version:1},{},404)
+const copy=await read('publish',sender,{...future,source:motif.id,due:0,request:randomUUID()})
+await send('delete',recipient,{id:motif.id,version:1,future:false})
+assert.equal((await send('image/'+copy.id+'?format=pack',recipient)).headers.get('Content-Type'),'application/octet-stream')
+console.log('Terminprivatsphäre, Versionsschutz, Verschieben, Löschen und unabhängige Vorlage OK')
+await send('settings',sender,{settings,calendar:'http://127.0.0.1/private'}, {},400)
+await send('settings',sender,{settings})
+assert.equal((await state(recipient)).settings.layout,'full')
+assert.equal((await send('device',sender)).headers.get('x-layout'),'bottom')
+assert.equal((await send('device',sender,null,{'X-Full':'1'})).headers.get('x-layout'),'full')
+assert.ok((await state(sender)).device.widgetsHidden)
+assert.equal((await state(sender)).settings.layout,'both')
+assert.equal((await state(recipient)).device.widgetsHidden,false)
+assert.equal((await send('device',sender)).headers.get('x-layout'),'bottom')
+assert.equal((await state(sender)).device.widgetsHidden,false)
+const previewResponse=await send('display-preview',sender,{settings})
+assert.equal(previewResponse.headers.get('Content-Type'),'image/png')
+assert.equal(previewResponse.headers.get('X-Widgets'),'peak')
+if(process.env.CLOCK_TEST==='1'){
+ const due=Math.ceil((Date.now()+8000)/60000)*60000
+ const timed=await read('publish',recipient,{...future,request:randomUUID(),due})
+ const before=await send('device',sender)
+ assert.equal(before.headers.get('X-Card'),post.id)
+ const seconds=Number(before.headers.get('X-Next'))
+ assert.ok(seconds>0&&seconds<=69&&Math.abs(seconds*1000+Date.now()-due)<2500)
+ await send('image/'+timed.id+'?format=pack',sender,null,{},404)
+ assert.equal((await state(sender)).entries.some(e=>e.id===timed.id),false)
+ console.log('Noch privat, nächster Kontakt in',seconds,'Sekunden')
+ await delay(Math.max(0,due-Date.now()+100))
+ const released=await delivery(sender)
+ assert.equal(released.card.id,timed.id)
+ const entry=async()=>(await state(sender)).entries.find(e=>e.id===timed.id)
+ assert.equal((await entry()).shown,0)
+ await send('device',sender,released.card)
+ assert.ok((await entry()).shown>=due)
+ console.log('Pünktliche Freigabe auf dem Testserver und separate Empfangsbestätigung OK')
+}
+for(const item of (await state(sender)).entries.filter(e=>e.author===recipient&&e.kind==='post')){
+ await send('delete',sender,{id:item.id,future:false,version:item.version})
+}
+const noPost=await delivery(sender)
+assert.equal(noPost.card.id,'white')
+assert.notEqual(noPost.card.hash,empty.card.hash)
+assert.equal((await send('device',sender,null,{'X-Full':'1'})).headers.get('x-hash'),empty.card.hash)
+assert.equal((await send('device',sender)).headers.get('x-layout'),'bottom')
+const archive=await state(sender)
+resetGift()
+assert.throws(resetGift)
+assert.equal((await state(sender)).phase,0)
+assert.equal((await state(recipient)).entries.length,0)
+for(const [user,id] of [[recipient,'welcome'],[sender,'white']]){
+ const frame=await delivery(user)
+ assert.equal(frame.card.id,id)
+ await send('device',user,frame.card)
+}
+assert.ok((await state(sender)).ready)
+await send('skip',sender,{phase:0})
+const restored=await state(sender)
+assert.deepEqual(restored.entries,archive.entries.map(e=>e.kind==='post'?{...e,onDisplay:false}:e))
+assert.deepEqual(restored.settings,archive.settings)
+console.log('Erneute Einführung, Startbilder und Erhalt von Einstellungen, Post und Sitzungen OK')
+assert.equal(includedUploads.size,4)
+for(const n of [25,26,27,28]){
+ const id='m'+n
+ for(const format of ['original','sticker']){
+  const res=await send('image/'+id+'?format='+format,recipient)
+  assert.equal(res.headers.get('Content-Type'),'image/webp')
+  assert.ok(Buffer.from(await res.arrayBuffer()).equals(readFileSync(assetPath(id))))
+ }
+ assert.ok(valid(await assetPack(id)))
+}
+await send('image/m29',recipient,null,{},400)
+const keep=await read('publish',sender,{...upload,request:randomUUID()})
+const promoted=[...includedUploads][0]
+const localDb=new DatabaseSync(process.env.LOVE_DIR+'/pb_data/data.db',{timeout:5000})
+const changeId=localDb.prepare('UPDATE love_entries SET id=? WHERE id=?')
+assert.equal(changeId.run(promoted,keep.id).changes,1)
+assert.ok(!(await state(sender)).entries.some(e=>e.id===promoted))
+await send('image/'+promoted+'?format=sticker',recipient)
+await send('delete',sender,{id:promoted,version:1,future:false},{},400)
+assert.equal(changeId.run(keep.id,promoted).changes,1)
+const latest=await read('publish',sender,{...future,source:'m25',request:randomUUID(),due:0})
+const visible=async()=> (await state(sender)).entries.filter(e=>e.onDisplay&&e.author===sender).map(e=>e.id)
+const received=await delivery(recipient)
+assert.equal(received.card.id,latest.id)
+await send('device',recipient,received.card)
+assert.deepEqual(await visible(),[latest.id])
+const newer=await read('publish',sender,{...future,source:'m26',request:randomUUID(),due:0})
+assert.deepEqual(await visible(),[latest.id])
+const arrived=await delivery(recipient)
+assert.equal(arrived.card.id,newer.id)
+await send('device',recipient,arrived.card)
+assert.deepEqual(await visible(),[newer.id])
+localDb.prepare("UPDATE love_people SET power='usb',seen=? WHERE person=?").run(Date.now()-31*60000,recipient)
+assert.deepEqual(await visible(),[])
+localDb.close()
+await send('device',recipient,arrived.card)
+assert.deepEqual(await visible(),[newer.id])
+await send('device',recipient,null,low,204)
+assert.deepEqual(await visible(),[])
+const beforeReset=await state(sender)
+const count=beforeReset.entries.filter(e=>e.kind==='post').length
+assert.throws(()=>resetGift('--clear-post='+(count-1)))
+assert.deepEqual((await state(sender)).entries,beforeReset.entries)
+resetGift('--clear-post='+count)
+assert.equal((await state(recipient)).phase,0)
+await send('skip',sender,{phase:0})
+const afterReset=await state(sender)
+assert.deepEqual(afterReset.settings,beforeReset.settings)
+assert.deepEqual(afterReset.entries.map(e=>e.id),[keep.id])
+await send('image/'+keep.id+'?format=sticker',recipient)
+await send('image/'+latest.id,sender,null,{},404)
+console.log('Katalog, aktuelle Anzeige, getrennte Gerätetasten und Leeren nur der Post OK')
+resetGift()
+const freshHeart=await read('publish',recipient,{...first,request:randomUUID()})
+await send('delete',recipient,{id:freshHeart.id,version:1,future:false},{},409)
+const followUp=user=>read('publish',user,{...future,due:0,request:randomUUID()})
+const fromRecipient=await followUp(recipient)
+const freshReply=await read('publish',sender,{...first,phase:2,request:randomUUID()})
+const fromSender=await followUp(sender)
+for(const [owner,opening,second] of [[recipient,freshReply,fromSender],[sender,freshHeart,fromRecipient]]){
+ const frame=await delivery(owner)
+ assert.equal(frame.card.id,opening.id)
+ await send('device',owner,frame.card)
+ assert.equal((await delivery(owner)).card.id,second.id)
+}
+console.log('Die erste Karte und ihre Antwort kommen auch bei schneller Folgepost zuerst an')
+await send('logout',sender,{})
+await send('state',sender,null,{},401)
+console.log('Individuelle Einstellungen, Vorschau, Abmeldung und Sitzungswiderruf OK')

@@ -1,0 +1,4 @@
+# For a private deployment. No trailing slash. Access team name without .cloudflareaccess.com.
+LOVE_ORIGIN=https://eink2love.example.org
+CF_TEAM=
+CF_AUD=

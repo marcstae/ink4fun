@@ -1,0 +1,154 @@
+import {readFileSync} from 'node:fs'
+import path from 'node:path'
+import {createHash, createHmac, scrypt, timingSafeEqual, randomBytes, createCipheriv,createDecipheriv} from 'node:crypto'
+import {sender,recipient,isPerson,defaults,widgets,symbols,cantons,widgetLimit,validFuel,type Person,type Settings,type Widget} from '../lib/model.ts'
+import type {PocketID} from './pocketid.ts'
+type UserConfig={salt:string;password:string;device:string}
+type ServerConfig={internal:string;proofKey:string;calendarKey:string;users:Record<Person,UserConfig>;pocketId?:PocketID}
+let secrets:ServerConfig|undefined
+export function config(){
+ if(!secrets)secrets=JSON.parse(readFileSync(path.join(process.env.LOVE_DIR||'.private','server.json'),'utf8'))
+ if(!secrets||!secrets.internal||secrets.internal.length!==64)throw new Error('Serverkonfiguration fehlt')
+ return secrets
+}
+export const appOrigin=()=>process.env.LOVE_ORIGIN || 'http://127.0.0.1:3240'
+export class Problem extends Error{
+ status:number
+ constructor(status:number,message:string){super(message);this.status=status}
+}
+export function check(condition:unknown,reason='Ungültige Anfrage.'):asserts condition {
+ if(!condition)throw new Problem(400,reason)
+}
+export const sha=(data:Uint8Array|string)=>createHash('sha256').update(data).digest('hex')
+export const fresh=()=>randomBytes(32).toString('hex')
+function equal(a:string,b:string){
+ const x=Buffer.from(a),y=Buffer.from(b)
+ return x.length===y.length&&timingSafeEqual(x,y)
+}
+export const frameProof=(me:Person,id:string,hash:string)=>createHmac('sha256',config().proofKey).update([me,id,hash].join('/')).digest('hex')
+export function assertProof(me:Person,id:string,hash:string,proof:string){
+ if(!equal(proof,frameProof(me,id,hash)))throw new Problem(403,'Unbekannte Bildquittung.')
+}
+export function deviceUser(req:Request):Person{
+ const token=req.headers.get('authorization')?.match(/^Bearer ([0-9a-f]{64})$/)?.[1]
+ if(token){
+  const hash=sha(token)
+  for(const person of [recipient,sender])if(equal(hash,config().users[person].device))return person
+ }
+ throw new Problem(401,'Ungültiger Geräteschlüssel.')
+}
+export function verifyOrigin(req:Request){
+ const origin=req.headers.get('origin')
+ const valid=origin===appOrigin()||appOrigin()==='http://127.0.0.1:3240'&&origin==='http://localhost:3240'
+ if(!valid||req.headers.get('sec-fetch-site')==='cross-site')throw new Problem(403,'Bitte die App direkt öffnen.')
+}
+export async function rpc<T=unknown>(action:string,body:Record<string,unknown>):Promise<T>{
+ const res=await fetch((process.env.PB_ORIGIN||'http://127.0.0.1:8240')+'/api/eink/internal',{
+  method:'POST',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(12000),
+  headers:{'Content-Type':'application/json','X-Love-Internal':config().internal},
+  body:JSON.stringify({...body,action})
+ })
+ const data=await res.json()
+ if(!res.ok)throw new Problem(res.status,data.error||'Der Speicher ist gerade nicht erreichbar.')
+ return data as T
+}
+// Keep derivations bounded even when every request claims a different source IP.
+const attempts:number[]=[]
+export async function authenticate(user:unknown,password:unknown){
+ if(config().pocketId)throw new Problem(403,'Bitte mit Pocket ID anmelden.')
+ const now=Date.now()
+ while(attempts.length&&attempts[0]<now-60000)attempts.shift()
+ if(attempts.length>=12)throw new Problem(429,'Zu viele Versuche. Bitte eine Minute warten.')
+ attempts.push(now)
+ check(isPerson(user)&&typeof password==='string'&&password.length<=256)
+ const credentials=config().users[user]
+ const hash=await new Promise<Buffer>((resolve,reject)=>scrypt(password,credentials.salt,32,{N:65536,maxmem:96<<20},(err,key)=>err?reject(err):resolve(key)))
+ if(!equal(credentials.password,hash.toString('hex')))throw new Problem(401,'Name oder Passwort stimmt nicht.')
+ return createSession(user)
+}
+export async function createSession(user:Person){
+ const token=fresh()
+ await rpc('login',{user,session:sha(token)})
+ return token
+}
+export function lockCalendar(value:string){
+ if(!value)return ''
+ const iv=randomBytes(12)
+ const enc=createCipheriv('aes-256-gcm',Buffer.from(config().calendarKey,'hex'),iv)
+ const out=Buffer.concat([enc.update(value,'utf8'),enc.final()])
+ return Buffer.concat([iv,enc.getAuthTag(),out]).toString('base64')
+}
+export function unlockCalendar(value:string){
+ if(!value)return ''
+ const all=Buffer.from(value,'base64')
+ const dec=createDecipheriv('aes-256-gcm',Buffer.from(config().calendarKey,'hex'),all.subarray(0,12))
+ dec.setAuthTag(all.subarray(12,28))
+ return Buffer.concat([dec.update(all.subarray(28)),dec.final()]).toString()
+}
+export function settingsOf(input:unknown):Settings{
+ check(!!input&&typeof input==='object'&&!Array.isArray(input))
+ const s={...defaults,...input} as Settings&{wiki?:boolean;when?:Partial<Record<Widget,string>>;rotate?:Widget[]}
+ if(typeof s.wiki==='boolean'&&Array.isArray(s.order)&&s.order.length===4&&s.order.some((k:string)=>k==='wiki')){
+  Object.assign(s,{peak:s.wiki,departures:false,region:'',station:'',stationId:'',
+   order:[...s.order.map((k:string)=>k==='wiki'?'peak':k),'departures']})
+ }
+ if(Array.isArray(s.order)&&s.order.length===5&&!s.order.includes('snow')&&s.snow!==true){
+  Object.assign(s,{snow:false,snowId:'',snowStation:'',order:[...s.order,'snow']})
+ }
+ if(Array.isArray(s.order)&&s.order.length===6&&widgets.slice(0,6).every(k=>s.order.includes(k))&&widgets.slice(6).every(k=>!s[k])){
+  s.order=[...s.order,...widgets.slice(6)]
+ }
+ check(['full','bottom','both','right'].includes(s.layout))
+ check([...widgets.map(k=>s[k]),s.busy,s.smart].every(v=>typeof v==='boolean'))
+ check(Number.isFinite(s.latitude)&&Math.abs(s.latitude)<=90&&Number.isFinite(s.longitude)&&Math.abs(s.longitude)<=180)
+ check(typeof s.location==='string'&&s.location.length<=60&&!!s.location.trim())
+ check(typeof s.region==='string'&&s.region.length<=90&&typeof s.station==='string'&&s.station.length<=100)
+ check(typeof s.stationId==='string'&&(!s.stationId||/^\d{6,9}$/.test(s.stationId)))
+ check(!s.departures||s.layout==='full'||(s.stationId&&s.station.trim()),'Bitte eine Haltestelle auswählen.')
+ check(typeof s.snowStation==='string'&&s.snowStation.length<=120&&typeof s.snowId==='string'&&(!s.snowId||/^[A-Z0-9]{3,8}$/.test(s.snowId)))
+ check(!s.snow||s.layout==='full'||(s.snowId&&s.snowStation.trim()),'Bitte eine SLF-Messstation auswählen.')
+ check(Array.isArray(s.order)&&s.order.length===widgets.length&&widgets.every(k=>s.order.includes(k)))
+ // Old settings are accepted on read, but only the single switch survives the next save.
+ const {when={},rotate=[]}=s
+ check(when&&typeof when==='object'&&!Array.isArray(when)&&Object.entries(when).every(([k,r])=>
+  widgets.includes(k as Widget)&&['always','winter','summer','week','morning','weekend','evening','month','eve','data'].includes(r)&&
+  (r!=='month'||k==='countdown')&&(r!=='eve'||k==='waste')))
+ check(Array.isArray(rotate)&&rotate.length===new Set(rotate).size&&rotate.every(k=>widgets.includes(k)))
+ if(!Object.hasOwn(input,'smart')){
+  const chosen=s.order.filter(k=>s[k])
+  s.smart=chosen.length>widgetLimit||chosen.some(k=>rotate.includes(k)||k!=='warnings'&&!!when[k]&&when[k]!=='always')
+ }
+ check(typeof s.event==='string'&&s.event.length<=48&&typeof s.eventDate==='string'&&(!s.eventDate||
+  /^20\d\d-\d\d-\d\d$/.test(s.eventDate)&&Number.isFinite(Date.parse(s.eventDate))&&new Date(s.eventDate).toISOString().startsWith(s.eventDate)))
+ check(!s.countdown||s.layout==='full'||(s.event.trim()&&s.eventDate),'Bitte einen Namen und ein Datum wählen.')
+ check(typeof s.symbol==='string'&&Object.hasOwn(symbols,s.symbol)&&['otter','duck','both'].includes(s.pet))
+ check(typeof s.compare==='boolean'&&validFuel(s),'Bitte Strecke, Verbrauch und Tankmenge prüfen.')
+ check(['ch','canton','town'].includes(s.level)&&cantons.includes(s.canton))
+ check(typeof s.skiId==='string'&&(!s.skiId||/^[a-z0-9-]{1,85}-\d{1,5}$/.test(s.skiId))&&typeof s.resort==='string'&&s.resort.length<=90)
+ check(!s.ski||s.layout==='full'||(s.skiId&&s.resort.trim()),'Bitte ein Skigebiet auswählen.')
+ for(const [id,label,required] of [[s.townId,s.town,s.votes&&s.level==='town'],[s.waterId,s.waterStation,s.water],[s.avalancheId,s.avalancheRegion,s.avalanche]] as const){
+  check(typeof id==='string'&&(!id||/^\d{1,6}$/.test(id))&&typeof label==='string'&&label.length<=90)
+  check(!required||s.layout==='full'||(id&&label.trim()),'Bitte einen Eintrag aus der Suche auswählen.')
+ }
+ const normalized=Object.fromEntries(Object.keys(defaults).map(k=>[k,s[k as keyof Settings]])) as unknown as Settings
+ check(JSON.stringify(normalized).length<=2000,'Die Bezeichnungen sind zu lang. Bitte den Namen des Countdowns kürzen.')
+ return normalized
+}
+export async function json(req:Request,max=8192):Promise<Record<string,unknown>>{
+ check(req.headers.get('content-type')?.split(';')[0]==='application/json'&&req.body)
+ check(Number(req.headers.get('content-length')||0)<=max)
+ const reader=req.body.getReader()
+ const chunks:Uint8Array[]=[];let len=0
+ while(true){
+  const {done,value}=await reader.read()
+  if(done)break
+  len+=value.length
+  if(len>max){await reader.cancel();throw new Problem(413,'Datei zu gross.')}
+  chunks.push(value)
+ }
+ try{
+  const obj=JSON.parse(Buffer.concat(chunks).toString('utf8'))
+  check(obj&&typeof obj==='object'&&!Array.isArray(obj))
+  return obj
+ }catch{throw new Problem(400,'Ungültige Daten.')}
+}

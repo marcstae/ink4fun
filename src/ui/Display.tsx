@@ -1,0 +1,295 @@
+import {useEffect,useRef,useState,type PointerEvent} from 'react'
+import {ArrowDown,ArrowUp,ArrowUpDown,GripVertical,ChevronLeft,BatteryLow,CalendarDays,CloudSun,Eye,Mountain,BusFront,Newspaper,RefreshCw,Save,Snowflake,CalendarHeart,PawPrint,Telescope,Map,MapPinned,Fuel,Vote,MountainSnow,CloudAlert,Waves,Recycle,CableCar,Repeat2,ChevronDown,ChevronRight,WifiOff,Moon,Plug,Radio,BookOpen} from 'lucide-react'
+import {swissTime,widgetTitles,widgetLimit,validFuel,type Account,type Settings,type Widget} from '../lib/model.ts'
+import {call,readable,request,message} from '../lib/client.ts'
+import {WidgetOptions,type Stories} from './WidgetOptions.tsx'
+import {Dialog,IconButton} from './common.tsx'
+
+const icons={weather:CloudSun,agenda:CalendarDays,news:Newspaper,peak:Mountain,departures:BusFront,snow:Snowflake,
+ countdown:CalendarHeart,animal:PawPrint,apod:Telescope,air:Map,trip:MapPinned,fuel:Fuel,votes:Vote,avalanche:MountainSnow,warnings:CloudAlert,water:Waves,waste:Recycle,ski:CableCar}
+const groups:Record<string,Widget[]>={
+ Alltag:['agenda','weather','departures','fuel','waste','votes','news'],
+ Entdecken:['animal','countdown','peak','trip','apod','air'],
+ Draussen:['warnings','water','snow','avalanche','ski']
+}
+const layouts={full:'Vollbild',both:'Mit Widgets'} as const
+export function powerLabel(account:Account){
+ const d=account.device
+ const mode=d.power==='usb'?'USB':d.power==='live'?'Live':d.power==='battery'?'Akku':d.power==='low'?'Bitte laden':'Unbekannt'
+ return mode+(d.seen&&d.battery>=0?' · ca. '+d.battery+' %':'')
+}
+function DeviceStatus({account}:{account:Account}){
+ const [info,open]=useState(false)
+ const {device:d,time}=account
+ const hour=Number(swissTime(time).slice(11,13))
+ const low=d.power==='low',usb=d.power==='usb'
+ const overdue=!!d.seen&&!low&&time>d.expected+30*60000
+ const night=d.power==='battery'&&hour>=1&&hour<5
+ const age=Math.floor((time-d.seen)/60000)
+ const contact=age<1?'Kontakt vor wenigen Sekunden':age<60?'Kontakt vor '+age+' Min.':'Zuletzt '+readable(d.seen)
+ const mode=!d.seen?'Noch kein Kontakt':low?'Akku fast leer':overdue?'Kein Kontakt':usb?'Am Kabel':night?'Ruhe bis 05:00':d.power==='live'?'Live auf Akku':d.power==='battery'?'Auf Akku':'Verbunden'
+ const Glyph=low?BatteryLow:overdue?WifiOff:usb?Plug:night?Moon:Radio
+ const hours=d.runtimeHours
+ const remaining=hours!=null&&hours>0?(hours>=48?Math.round(hours/24)+' Tage':hours+' Std.'):''
+ const hint=!d.seen?'Display einschalten':low?'USB-C anschliessen':overdue||usb||d.battery<0?contact:remaining?'Noch ca. '+remaining:'Laufzeit wird ermittelt'
+ const rest=d.seen+d.wait*1000
+ return <>
+  <button className={'panel-status'+(low||overdue?' attention':'')} onClick={()=>open(true)} aria-haspopup="dialog">
+   <span className="power-copy"><strong><Glyph/>{mode}</strong><small>{hint}</small></span>
+   {!!d.seen&&d.battery>=0&&<span className="battery-value"><span className="battery-meter" aria-hidden="true"><span style={{width:d.battery+'%'}}/></span>{d.battery} %</span>}
+   <ChevronRight/>
+  </button>
+  {rest>time&&<small role="status">Schonpause bis {swissTime(rest).slice(11)} Uhr</small>}
+  {info&&<Dialog title="Displaystatus" close={()=>open(false)}>
+   <div className="stack status-details">
+    <div><h3>{d.seen?powerLabel(account):mode}</h3>
+     {d.seen>0&&<small>Letzter Kontakt am {readable(d.seen,true)}</small>}
+     {overdue&&<p>Prüfe die Stromversorgung und das WLAN. Mit der rechten Taste startest du einen Abruf.</p>}
+     {low&&<p>Zum Laden anschliessen und einmal eine Taste drücken. Im Tiefschlaf bemerkt das Display das Kabel erst beim Aufwachen.</p>}
+    </div>
+    <div><h3>{remaining?'Ca. '+remaining+' bis zur Ladewarnung':'Akkulaufzeit'}</h3>
+     <p>{remaining?'Die Schätzung folgt deinem bisherigen Verbrauch auf Akku.':low?'Das Display spart jetzt Strom.':'Für eine Schätzung braucht es mindestens einen Tag auf Akku und drei Prozentpunkte Verbrauch.'} Bei etwa 10 % bittet das Display um Strom.</p>
+     <small>Der Ladestand ist aus der Spannung geschätzt. Für die Prognose zählen bis zu 28 Tage. Neuere Werte haben mehr Gewicht.</small>
+    </div>
+    <div><h3>Neue Post</h3><p>Am Kabel etwa alle 10 Sekunden, auf Akku tagsüber alle 30 Minuten. Von 23 bis 07 Uhr alle zwei Stunden, mit Ruhe von 01 bis 05 Uhr. Links startet eine Stunde Live-Empfang.</p></div>
+    <div><h3>Bildwechsel</h3><p>Drei Bilder können direkt nacheinander wechseln. Danach wird alle drei Minuten ein Wechsel frei.</p></div>
+    <div><h3>Updates über WLAN</h3><p>Das Display prüft beim Abrufen der Post etwa einmal täglich auf Updates. Auf Akku ab 50 %, am Kabel ab 30 %. Dafür wacht es nicht extra auf.</p></div>
+    <small>Firmware {d.firmware||'–'}</small>
+   </div>
+  </Dialog>}
+ </>
+}
+const snowCredit=<a href="https://www.slf.ch/" target="_blank" rel="noreferrer">WSL-Institut für Schnee- und Lawinenforschung SLF</a>
+function Credits(){
+ return <details className="credits">
+  <summary><BookOpen/>Datenquellen<ChevronDown/></summary>
+  <div className="stack small">
+   <small>Wetter und Orte · <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Open-Meteo</a> und <a href="https://www.geonames.org/" target="_blank" rel="noreferrer">GeoNames</a></small>
+   <small>Schneehöhe · {snowCredit}. Messwerte gerundet, Änderung über 24 Stunden berechnet.</small>
+   <small>Wetter, Orte und Schnee · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a></small>
+   <small>Schlagzeilen · <a href="https://www.srf.ch/news/schweiz" target="_blank" rel="noreferrer">SRF</a></small>
+   <small>Fahrplan · <a href="https://transport.opendata.ch/" target="_blank" rel="noreferrer">Opendata.ch und search.ch</a></small>
+   <small>Gipfel und Karte · swissNAMES3D und swissBOUNDARIES3D 2026, © <a href="https://www.swisstopo.admin.ch/de/landschaftsmodell-swissnames3d" target="_blank" rel="noreferrer">swisstopo</a></small>
+   <small>Bild des Tages · <a href="https://science.nasa.gov/apod/" target="_blank" rel="noreferrer">NASA APOD</a>. Bildnachweis beim Beitrag.</small>
+   <small>Historische Luftbilder · SWISSIMAGE HIST 1946, © <a href="https://map.geo.admin.ch/" target="_blank" rel="noreferrer">swisstopo</a></small>
+   <small>Bleifrei 95 · <a href="https://www.villoel.ch/preise/" target="_blank" rel="noreferrer">Villoel</a> und <a href="https://www.tcs.ch/de/camping-reisen/reiseinformationen/wissenswertes/fahrkosten-gebuehren/benzinpreise-schweiz.php" target="_blank" rel="noreferrer">TCS</a></small>
+   <small>Abstimmungen · <a href="https://www.admin.ch/de/abstimmungstermine" target="_blank" rel="noreferrer">Bundesrat</a> und <a href="https://opendata.swiss/de/dataset/echtzeitdaten-am-abstimmungstag-zu-eidgenoessischen-abstimmungsvorlagen" target="_blank" rel="noreferrer">BFS</a></small>
+   <small>Lawinen · {snowCredit} · <a href="https://pro.slf.ch/" target="_blank" rel="noreferrer">Rückmeldung ans SLF</a></small>
+   <small>Skigebiete · <a href="https://snow.myswitzerland.com/schneebericht/" target="_blank" rel="noreferrer">Schweiz Tourismus</a></small>
+   <small>Wasser · BAFU Hydrologie via <a href="https://api.existenz.ch/#hydro" target="_blank" rel="noreferrer">Existenz.ch</a></small>
+   <small>Warnungen · <a href="https://www.meteoalarm.org/" target="_blank" rel="noreferrer">MeteoAlarm / MeteoSchweiz</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a>, für den Ort gefiltert und gekürzt.</small>
+  </div>
+ </details>
+}
+function WidgetOrder({items,change}:{items:Widget[];change:(order:Widget[])=>void}){
+ const list=useRef<HTMLDivElement>(null)
+ const [drag,setDrag]=useState<{pointer:number;from:number;to:number}>()
+ useEffect(()=>{list.current?.scrollIntoView({block:'nearest'})},[])
+ function moved(from:number,to:number){
+  const result=[...items]
+  result.splice(to,0,...result.splice(from,1))
+  return result
+ }
+ function point(e:PointerEvent<HTMLDivElement>){
+  if(drag?.pointer!==e.pointerId)return
+  const index=Array.from(e.currentTarget.children).findIndex(row=>e.clientY<row.getBoundingClientRect().bottom)
+  const to=index<0?items.length-1:index
+  if(e.type==='pointerup'){
+   if(drag.from!==to)change(moved(drag.from,to))
+   setDrag(undefined)
+  }else if(drag.to!==to)setDrag({...drag,to})
+ }
+ const visible=drag?moved(drag.from,drag.to):items
+ return <>
+  <p className="layout-hint">Was dir wichtig ist, kommt nach oben. Ziehe am Griff oder tippe auf die Pfeile.</p>
+  <div ref={list} className="widget-list sorting" onPointerMove={point} onPointerUp={point}
+   onPointerCancel={e=>{if(drag?.pointer===e.pointerId)setDrag(undefined)}}
+   onLostPointerCapture={e=>{if(drag?.pointer===e.pointerId)setDrag(undefined)}}>
+   {visible.map((key,i)=>{
+    const title=widgetTitles[key]
+    return <div className={'widget row tight'+(drag?.to===i?' moving':'')} key={key} id={'widget-'+key}>
+     <span className="grip" aria-hidden="true" onPointerDown={e=>{
+      if(!e.isPrimary||e.button!==0||drag)return
+      // Capture on the list so reordering its children keeps the touch on iOS.
+      list.current!.setPointerCapture(e.pointerId)
+      setDrag({pointer:e.pointerId,from:i,to:i})
+     }}><GripVertical/></span>
+     <span className="grow">{title}<small>{'Priorität '+(i+1)}</small></span>
+     <IconButton disabled={!i||!!drag} label={title+' nach oben'} onClick={()=>change(moved(i,i-1))}><ArrowUp/></IconButton>
+     <IconButton disabled={i===items.length-1||!!drag} label={title+' nach unten'} onClick={()=>change(moved(i,i+1))}><ArrowDown/></IconButton>
+    </div>
+   })}
+  </div>
+ </>
+}
+
+export default function Display({account,done}:{account:Account;done:(message:string)=>void}){
+ const [s,set]=useState<Settings>(account.settings)
+ const [link,setLink]=useState<string>()
+ const [busy,lock]=useState(false)
+ const [error,fail]=useState('')
+ const [img,preview]=useState('')
+ const [visible,setVisible]=useState<Widget[]>([])
+ const [opened,open]=useState<Widget>()
+ const [sort,sorting]=useState(false)
+ const [editHidden,editSelection]=useState(false)
+ const masked=account.device.widgetsHidden
+ const paused=masked&&!editHidden
+ const [group,filter]=useState('Alle')
+ const [headlines,show]=useState<Stories>({})
+ const isFull=paused||s.layout==='full'
+ const active=s.order.filter(k=>s[k])
+ const overflow=active.length>widgetLimit
+ const items=group==='Aktiv'?active:group==='Alle'?s.order:s.order.filter(k=>groups[group].includes(k))
+ const summary={weather:s.location,agenda:s.busy?'Anonyme Anzeige':'Mit Termintiteln',news:'Schweiz',departures:s.station||'Haltestelle wählen',peak:'Ab '+s.location,snow:s.snowStation||'Messstation wählen',
+  countdown:s.event||'Ereignis wählen',animal:s.pet==='both'?'Im Wechsel':s.pet==='duck'?'Ente':'Otter',apod:'Astronomie',air:'swisstopo',trip:'Schweiz',
+  votes:s.level==='ch'?'Schweiz':s.level==='town'?s.town||'Gemeinde wählen':s.canton,fuel:s.compare?'Mit Fahrtkosten':'Villnachern',
+  warnings:s.location,avalanche:s.avalancheRegion||'Warnregion wählen',ski:s.resort||'Gebiet wählen',water:s.waterStation||'Messstelle wählen',waste:'Kalenderlink'}
+ const change=(patch:Partial<Settings>)=>{set({...s,...patch});preview('');fail('')}
+ useEffect(()=>{
+  editSelection(false);sorting(false);preview('');fail('')
+ },[masked])
+ useEffect(()=>{
+  if(opened)document.getElementById('widget-'+opened)?.scrollIntoView({block:'nearest'})
+ },[opened])
+ useEffect(()=>()=>{if(img)URL.revokeObjectURL(img)},[img])
+ useEffect(()=>{
+  let active=true
+  if(opened&&['news','peak','votes','trip','air','apod'].includes(opened)){
+   call<Stories>('headlines?widget='+opened).then(v=>{if(active)show(v)}).catch(()=>{})
+  }
+  return ()=>{active=false}
+ },[opened,account.settings.layout,account.settings.townId,account.settings.canton,account.settings.level])
+ function toggle(key:Widget,checked:boolean){
+  change({[key]:checked,smart:s.smart||checked&&active.length===widgetLimit})
+  open(checked&&key!=='news'&&key!=='peak'?key:undefined)
+ }
+ function missing(key:Widget,text:string){
+  sorting(false);filter('Alle');open(key);fail(text)
+  requestAnimationFrame(()=>document.getElementById('widget-'+key)?.scrollIntoView({block:'center'}))
+ }
+ async function save(sample:boolean){
+  const calendar=link?.trim()
+  if(s.departures&&!isFull&&!s.stationId)return missing('departures','Bitte eine Haltestelle auswählen.')
+  if(s.snow&&!isFull&&!s.snowId)return missing('snow','Bitte eine SLF-Messstation auswählen.')
+  if((s.agenda||s.waste)&&!isFull&&!calendar&&(!account.calendarSet||calendar===''))return missing(s.agenda?'agenda':'waste','Bitte den Kalenderlink eintragen oder das Widget ausschalten.')
+  if(s.countdown&&!isFull&&(!s.event.trim()||!s.eventDate))return missing('countdown','Bitte ein Ereignis und ein Datum eintragen.')
+  if(s.votes&&s.level==='town'&&!s.townId&&!isFull)return missing('votes','Bitte eine Gemeinde auswählen.')
+  if(s.water&&!s.waterId&&!isFull)return missing('water','Bitte eine Messstelle auswählen.')
+  if(s.ski&&!s.skiId&&!isFull)return missing('ski','Bitte ein Skigebiet auswählen.')
+  if(s.avalanche&&!s.avalancheId&&!isFull)return missing('avalanche','Bitte eine Warnregion auswählen.')
+  if(s.fuel&&s.compare&&!isFull&&!validFuel(s))return missing('fuel','Bitte Strecke, Verbrauch und Tankmenge prüfen.')
+  lock(true);fail('')
+  try{
+   const {consumption,fillLitres,detourKm}=account.settings
+   const settings=validFuel(s)?s:{...s,consumption,fillLitres,detourKm}
+   const payload=paused?{settings:{...settings,layout:'full'}}:{settings,calendar}
+   if(sample){
+    const response=await request('display-preview',payload)
+    const keys=response.headers.get('X-Widgets')?.split(',')||[]
+    setVisible(active.filter(k=>keys.includes(k)))
+    preview(URL.createObjectURL(await response.blob()))
+   }else{
+    await call('settings',payload)
+    setLink(undefined);preview('');open(undefined);sorting(false)
+    editSelection(false)
+    done(masked?'Gespeichert. Die mittlere Taste blendet deine Widgets wieder ein.':'Dein Display übernimmt die Einstellungen beim nächsten Abruf.')
+   }
+  }catch(e){fail(message(e))}finally{lock(false)}
+ }
+ return <main className="content device-page">
+  <div className="page-title"><h1>Mein Display</h1></div>
+  <div className="display-page">
+   <aside className="display-side">
+    <DeviceStatus account={account}/>
+    <div className="display-actions">
+     {!isFull&&!sort&&overflow&&<button className="auto-jump" onClick={()=>{
+      const toggle=document.getElementById('automatic')
+      toggle?.focus()
+      toggle?.scrollIntoView({block:'center'})
+     }}>
+      <span role="status">{s.smart?'Bis zu '+widgetLimit+' von '+active.length+' im Wechsel':'Bis zu '+widgetLimit+' von '+active.length+' nach Priorität'}</span><ChevronDown/>
+     </button>}
+     {error&&!img&&<p role="alert" className="error">{error}</p>}
+     <div className="row buttons">
+      <button className="subtle" disabled={busy} onClick={()=>void save(true)}>{busy?<RefreshCw className="spin"/>:<Eye/>}Vorschau</button>
+      <button className="primary" disabled={busy||paused} onClick={()=>void save(false)}><Save/>Speichern</button>
+     </div>
+    </div>
+    <Credits/>
+   </aside>
+   <fieldset disabled={busy} className="display-options" aria-label="Anzeige und Widgets">
+    <div className="row between">
+     <h2>{sort?'Reihenfolge':'Anzeige'}</h2>
+     {!isFull&&active.length>1&&<button className="sort subtle" onClick={()=>{sorting(!sort);open(undefined)}}>{sort?<><ChevronLeft/>Alle Widgets</>:<><ArrowUpDown/>Sortieren</>}</button>}
+    </div>
+    {sort?<WidgetOrder items={active} change={keys=>change({order:[...keys,...s.order.filter(k=>!s[k])]})}/>:<>
+    <div className="layouts" role="group" aria-label="Anzeige">{(Object.keys(layouts) as (keyof typeof layouts)[]).map(k=><button key={k} aria-pressed={isFull===(k==='full')}
+     disabled={paused} onClick={()=>{change({layout:k});open(undefined)}}>
+     <span aria-hidden="true" className={'layout-sample '+k}><span/></span>{layouts[k]}
+    </button>)}</div>
+    {masked?<small className="layout-hint" role="status">Am Display ausgeblendet. Die mittlere Taste zeigt deine Widgets wieder an.
+     {paused&&<button className="link" onClick={()=>editSelection(true)}>Auswahl bearbeiten</button>}</small>:
+     (isFull||!active.length)&&<small className="layout-hint">{isFull?
+      active.length?'Deine Widgets sind ausgeblendet. Die Auswahl bleibt gespeichert.':'Mit Widgets siehst du neben der Karte zum Beispiel Wetter und Termine.':
+      'Wähle, was neben deiner Karte erscheint.'}</small>}
+    {!isFull&&<>
+    <div className="chips widget-groups" role="group" aria-label="Widgets filtern">
+     {['Alle','Aktiv',...Object.keys(groups)].map(name=><button key={name} aria-pressed={group===name} onClick={()=>{filter(name);open(undefined)}}>{name}{name==='Aktiv'?' '+active.length:''}</button>)}
+    </div>
+    {!items.length&&<p className="layout-hint">Du hast noch keine Widgets eingeschaltet.</p>}
+    {!!items.length&&<div className="widget-list">{items.map(key=>{
+     const Glyph=icons[key],title=widgetTitles[key],expanded=opened===key
+     const text=<><span className={'widget-icon '+key}><Glyph/></span><span className="grow">{title}{s[key]&&<small>{summary[key]}</small>}</span></>
+     return <div className="widget" id={'widget-'+key} key={key}>
+      <div className="row tight">
+       {s[key]?<button className="widget-label grow" aria-label={title+' einstellen'} aria-expanded={expanded} onClick={()=>open(expanded?undefined:key)}>
+        {text}<ChevronDown/>
+       </button>:<label className="widget-label grow" htmlFor={'toggle-'+key}>{text}</label>}
+        <label className="widget-switch"><input id={'toggle-'+key} type="checkbox" aria-label={title} checked={s[key]} onChange={e=>toggle(key,e.target.checked)}/></label>
+      </div>
+      {expanded&&s[key]&&<WidgetOptions kind={key} s={s} change={change} now={account.time} stories={headlines}
+        calendarSet={account.calendarSet} link={link} setLink={v=>{setLink(v);fail('')}}/>}
+     </div>
+    })}</div>}
+    </>}
+    </>}
+    {!isFull&&!sort&&active.length>0&&<div className="auto-choice">
+     <div className="row between tight">
+      <label htmlFor="automatic" className="auto-label"><Repeat2/>Automatische Auswahl</label>
+      <label className="widget-switch"><input id="automatic" type="checkbox" aria-label="Automatische Auswahl" aria-describedby="auto-help"
+       checked={s.smart} onChange={e=>change({smart:e.target.checked})}/></label>
+     </div>
+     <small id="auto-help" aria-live="polite">{overflow?
+      s.smart?'Es gibt '+widgetLimit+' Plätze für '+active.length+' Widgets. Der letzte Platz wechselt täglich.':'Deine Reihenfolge bestimmt die ersten '+widgetLimit+' verfügbaren Widgets.':
+      s.smart?'Passt die Auswahl an Tageszeit und Saison an.':'Aktiviert sich beim fünften Widget.'}</small>
+     {s.smart&&<details>
+      <summary>Was wird wann gezeigt?</summary>
+      <ul>
+       <li>ÖV von Montag bis Freitag zwischen 6 und 9 Uhr.</li>
+       <li>Schnee, Skigebiete und Lawinen von November bis April, Badewasser von Mai bis September.</li>
+       <li>Abfall am Vorabend ab 18 Uhr, Countdown ab 30 Tagen vorher.</li>
+       <li>Aktuelle Warnungen und zeitkritische Infos haben Vorrang. Danach gilt deine Reihenfolge.</li>
+      </ul>
+     </details>}
+    </div>}
+   </fieldset>
+  </div>
+  {img&&<Dialog title="Vorschau" wide close={()=>preview('')}>
+   <div className="stack">
+    <img className="card-image" src={img} alt="Dein Display mit den gewählten Widgets"/>
+    {!isFull&&active.length>0&&<div className="selection-preview">
+     <strong>{visible.length?'Jetzt sichtbar · '+visible.length+' von '+active.length:'Gerade ist die ganze Karte sichtbar'}</strong>
+     {!!visible.length&&<p>{visible.map(k=>widgetTitles[k]).join(' · ')}</p>}
+     {visible.length<active.length&&<small>Zurzeit ausgeblendet · {active.filter(k=>!visible.includes(k)).map(k=>widgetTitles[k]).join(' · ')}</small>}
+    </div>}
+    {visible.includes('snow')&&<small>Schneehöhe vom {snowCredit}</small>}
+    {error&&<p role="alert" className="error">{error}</p>}
+    <div className="row buttons">
+     <button onClick={()=>preview('')}>Zurück</button>
+     {!paused&&<button className="primary" disabled={busy} onClick={()=>void save(false)}><Save/>Speichern</button>}
+    </div>
+   </div>
+  </Dialog>}
+ </main>
+}

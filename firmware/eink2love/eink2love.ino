@@ -1,0 +1,384 @@
+// Seeed reTerminal E1002, 32 MiB flash / 8 MiB OPI PSRAM, Arduino ESP32 4.0.
+#include <Arduino.h>
+#include <ArduinoJson.h>
+#include <HTTPClient.h>
+#include <NetworkClientSecure.h>
+#include <WiFi.h>
+#include <esp_mac.h>
+#include <esp_timer.h>
+#include <esp_ota_ops.h>
+#include "net.h"
+#include "ota.h"
+#include "schedule.h"
+#include "panel.h"
+#include "power.h"
+
+SET_LOOP_TASK_STACK_SIZE(20*1024);
+extern "C" bool verifyRollbackLater(){return true;}
+Preferences prefs;
+static esp_timer_handle_t watchdog;
+bool storageReady=false;
+JsonDocument config;
+String mac,serialLine;
+int percent=-1,lastNet=0;
+uint32_t nextPoll=0,manualUntil=0,serialUntil=0,nextPower=0,nap=1800;
+bool paused=false;
+RTC_DATA_ATTR bool maskInfos=false;
+RTC_DATA_ATTR int64_t sleptAt=0;
+RTC_DATA_ATTR int64_t lastOta=0;
+RTC_DATA_ATTR unsigned failures=0;
+RTC_DATA_ATTR int64_t outage=0;
+static bool userWake=false,contact=false,hadWifi=false;
+static bool before(uint32_t deadline){return deadline&&int32_t(deadline-millis())>0;}
+static const char* powerMode(){return powerSource==1?"usb":before(manualUntil)?"live":powerSource==0?"battery":"unknown";}
+static void info(){
+ JsonDocument d;
+ d["mac"]=mac;d["version"]=String(FW_VERSION);d["psram"]=ESP.getPsramSize();d["flash"]=ESP.getFlashChipSize();
+ d["id"]=chargerId;d["power"]=powerMode();d["battery"]=percent;d["wait"]=waitSeconds();d["storage"]=storageReady;
+ d["hash"]=visibleHash();d["paused"]=paused;d["connected"]=WiFi.status()==WL_CONNECTED;
+ d["networks"]=config["wifi"].size();d["configured"]=config["key"].is<String>();
+ d["full"]=maskInfos;d["ota"]=config["client"].is<String>()&&config["client"].as<String>().length()>0;
+ d["slot"]=esp_ota_get_running_partition()->label;d["pending"]=otaPendingVerify();
+ d["owner"]=config["owner"]|"";d["attempts"]=failures;d["age"]=ageSeconds();
+ d["changesLeft"]=changesLeft(ageSeconds());d["notice"]=uint8_t(currentNotice());
+ Serial.print("E2L ");serializeJson(d,Serial);Serial.println();
+}
+static bool validConfig(JsonDocument& d){
+ if(d["mac"].as<String>()!=mac||!d["wifi"].is<JsonArray>()||d["wifi"].size()>2)return false;
+ String owner=d["owner"]|"";
+ if(owner!=E2L_RECIPIENT&&owner!=E2L_SENDER)return false;
+ if(!d["key"].is<String>()||d["key"].as<String>().length()!=64)return false;
+ String host=d["host"]|"";
+ if(host.length()&&(!host.startsWith("https://")||host.length()>150||host.indexOf('@')>=0||host.indexOf(' ',0)>=0))return false;
+ for(char c:host)if(!isalnum((unsigned char)c)&&c!='.'&&c!='-'&&c!=':'&&c!='/')return false;
+ for(const char* field:{"client","secret"}){
+   String value=d[field]|"";
+   if(value.length()>256)return false;
+   for(char c:value)if(c<33||c>126)return false;
+ }
+ for(JsonObject net:d["wifi"].as<JsonArray>()){
+   if(!net["ssid"].is<String>()||!net["pass"].is<String>())return false;
+   size_t a=net["ssid"].as<String>().length(),b=net["pass"].as<String>().length();
+   if(!a||a>32||b<8||b>63)return false;
+ }
+ return true;
+}
+static void receiveUsb(JsonDocument& msg){
+ String hash=msg["hash"]|"",layout=msg["layout"]|"full";
+ if(hash.length()!=64||paused){Serial.println("E2L error");return;}
+ if(waitSeconds()&&visibleHash()!=hash){Serial.println("E2L wait");return;}
+ Buf image(FRAME);
+ if(!image.data){Serial.println("E2L error");return;}
+ Serial.println("E2L ready");
+ Serial.setTimeout(2500);
+ while(image.len<FRAME){
+   size_t n=min(size_t(1024),FRAME-image.len);
+   if(Serial.readBytes(image.data+image.len,n)!=n){Serial.println("E2L short");return;}
+   image.len+=n;
+   Serial.printf("E2L %u\n",unsigned(image.len));
+ }
+ bool result=displayImage(image.data,hash,layout);
+ Serial.println(result?"E2L shown":"E2L error");
+}
+bool otaPowerReady(){
+ checkPower();percent=battery();
+ return updatePower(powerSource,percent,time(nullptr));
+}
+static void runUpdate(bool usb){
+ if(!otaPowerReady()||(usb&&powerSource!=1)){
+  if(usb)Serial.println("E2L wait");
+  return;
+ }
+ lastOta=time(nullptr);
+ OtaResult result=otaCheckAndInstall(config["client"]|"",config["secret"]|"");
+ if(usb)Serial.println(result==OTA_INSTALLED?"E2L reboot":result==OTA_CURRENT?"E2L current":"E2L failed");
+ if(result==OTA_INSTALLED){Serial.flush();delay(500);ESP.restart();}
+}
+static void processSerial(){
+ while(Serial.available()){
+  char ch=Serial.read();
+  if(ch=='\r')continue;
+  if(ch!='\n'){if(serialLine.length()<3900)serialLine+=ch;continue;}
+  JsonDocument msg;
+  bool good=serialLine.startsWith("!")&&!deserializeJson(msg,serialLine.c_str()+1);
+  serialLine="";
+  if(!good)continue;
+  serialUntil=millis()+90000;
+  String cmd=msg["cmd"]|"";
+  if(cmd=="info"){info();continue;}
+  if(msg["mac"].as<String>()!=mac){Serial.println("E2L mismatch");continue;}
+  if(cmd=="configure"){
+    msg.remove("cmd");
+    String data;serializeJson(msg,data);
+    if(!validConfig(msg)||data.length()>3600 || (prefs.getString("cfg","")!=data && !prefs.putString("cfg",data))){
+      Serial.println("E2L error");continue;
+    }
+    config=msg;WiFi.disconnect(true);lastNet=0;nextPoll=0;
+    Serial.println("E2L saved");
+  }else if(cmd=="image")receiveUsb(msg);
+  else if(cmd=="panel-check"){
+    // A physical test only redraws the current card. Leave room for incoming post.
+    if(powerSource!=1||paused||otaPendingVerify()||changesLeft(ageSeconds())<2){
+      Serial.println("E2L wait");continue;
+    }
+    Serial.println(refreshStored()?"E2L shown":"E2L error");
+    nextPoll=0;
+  }
+  else if(cmd=="ota-check"){
+   esp_timer_restart(watchdog,600000000ULL);
+   bool valid=otaCheckSerial(msg["size"]|0U);
+   esp_timer_restart(watchdog,210000000ULL);
+   Serial.println(valid?"E2L verified":"E2L rejected");
+  }
+  else if(cmd=="ota-update"){
+   // A physical maintenance command can request an update before the first exchange.
+   if(powerSource!=1||!storageReady||paused||otaPendingVerify()||WiFi.status()!=WL_CONNECTED||time(nullptr)<1700000000){
+    Serial.println("E2L wait");continue;
+   }
+   runUpdate(true);
+  }
+  else if(cmd=="poll"){userWake=true;nextPoll=0;Serial.println("E2L polling");}
+  else if(cmd=="live"){manualUntil=millis()+3600000;nextPoll=0;Serial.println("E2L live");}
+ }
+}
+static void restoreAge(){
+ restoreChanges();
+ int64_t now=time(nullptr);
+ if(sleptAt>0&&now>sleptAt)secondsAtBoot+=uint32_t(min(int64_t(172800),now-sleptAt));
+ sleptAt=0;
+ if(!prefs.isKey("hash")&&!prefs.getBool("uncertain",false))secondsAtBoot=REST;
+}
+static void sleepNow(uint32_t t){
+ sleptAt=time(nullptr);
+ goSleep(t&&powerSource!=1?batterySleep(sleptAt,t):t);
+}
+static uint32_t quietRemaining(){
+ if(powerSource==1||userWake||before(manualUntil)||otaPendingVerify())return 0;
+ time_t now=time(nullptr);
+ return uint32_t(nextAwake(now)-now);
+}
+static bool connectProfile(int idx){
+ WiFi.disconnect();delay(40);
+ JsonObject net=config["wifi"][idx].as<JsonObject>();
+ WiFi.begin(net["ssid"].as<const char*>(),net["pass"].as<const char*>());
+ uint32_t start=millis();
+ while(millis()-start<13000){
+  if(WiFi.status()==WL_CONNECTED)return true;
+  if(Serial.available())break;
+  delay(90);
+ }
+ return false;
+}
+static bool synchronize(){
+ if(time(nullptr)<1700000000){
+  configTzTime(TZ_CH,"ch.pool.ntp.org","time.google.com","pool.ntp.org");
+  uint32_t start=millis();
+  while(time(nullptr)<1700000000&&millis()-start<8500)delay(120);
+ }
+ if(time(nullptr)<1700000000)return false;
+ const int64_t now=time(nullptr),last=prefs.getULong64("refreshed",0);
+ if(!prefs.getBool("uncertain",false)){
+  if(last>0&&last<=now){
+   uint32_t age=uint32_t(min(int64_t(172800),now-last));
+   if(age>ageSeconds()){secondsAtBoot=age;referenceMs=millis();}
+  }else if(!last&&prefs.isKey("hash")){
+   // Date the USB welcome frame once the first reliable clock becomes available.
+   prefs.putULong64("refreshed",now-ageSeconds());
+  }
+ }
+ return true;
+}
+static bool startRequest(NetworkClientSecure& tls,HTTPClient& http){
+ tls.useBuiltinCACertBundle();tls.setHandshakeTimeout(10);
+ http.setFollowRedirects(HTTPC_DISABLE_FOLLOW_REDIRECTS);
+ http.setTimeout(12000);http.setAcceptEncoding("identity");http.setUserAgent("eink2love/1");
+ if(!http.begin(tls,config["host"].as<String>()+"/api/device"))return false;
+ http.addHeader("Authorization","Bearer "+config["key"].as<String>());
+ return true;
+}
+static bool confirm(const String& id,const String& hash,const String& proof){
+ NetworkClientSecure tls;HTTPClient http;
+ if(!startRequest(tls,http))return false;
+ JsonDocument doc;doc["id"]=id;doc["hash"]=hash;doc["proof"]=proof;doc["wait"]=waitSeconds();
+ String body;serializeJson(doc,body);
+ http.addHeader("Content-Type","application/json");
+ int result=http.POST(body);http.end();
+ Serial.printf("ACK %d\n",result);
+ return result==200;
+}
+static bool poll(int& status,bool low){
+ NetworkClientSecure tls;HTTPClient http;
+ if(!startRequest(tls,http))return false;
+ const char* headers[]={"X-Card","X-Hash","X-Proof","X-Next","X-Layout","X-Gift"};
+ http.collectHeaders(headers,6);
+ http.addHeader("X-Visible",visibleHash());http.addHeader("X-Power",low?"low":powerMode());
+ http.addHeader("X-Battery",String(percent));http.addHeader("X-Firmware",String(FW_VERSION));
+ http.addHeader("X-Wait",String(waitSeconds()));
+ if(maskInfos)http.addHeader("X-Full","1");
+ status=http.GET();
+ if(low){http.end();return status==204;}
+ String hash=http.header("X-Hash"),card=http.header("X-Card"),proof=http.header("X-Proof");
+ String layout=http.header("X-Layout");bool gift=http.header("X-Gift")!="0";
+ long next=http.header("X-Next").toInt();
+ nap=(uint32_t)constrain(next,1L,25200L);
+ if((status!=200&&status!=204)||card.isEmpty()||hash.length()!=64||proof.length()!=64||next<=0){
+  Serial.printf("Get HTTP %d\n",status);http.end();return false;
+ }
+ contact=true;
+ if(status==200){
+   if(waitSeconds()&&hash!=visibleHash()){
+    nap=min(nap,waitSeconds());http.end();return true;
+   }
+   Buf image(FRAME);
+   int received=image.data?http.writeToStream(&image):-1;
+   http.end();
+   if(received!=int(FRAME)||image.failed||!displayImage(image.data,hash,layout))return false;
+   if(!confirm(card,hash,proof))return false;
+ }else{
+   http.end();
+   if(hash!=visibleHash())return false;
+   if(ageSeconds()>=CARE||(powerSource!=1&&ageSeconds()+batterySleep(time(nullptr),nap)>=86400)){
+    // The server still has this exact frame. Its info area is current.
+    if(!refreshStored())return false;
+   }
+ }
+ if(otaPendingVerify()&&storageReady&&visibleHash()==hash){
+   otaConfirm();lastOta=time(nullptr);
+ }
+ if(!gift&&storageReady&&!before(serialUntil)&&!waitSeconds()&&!otaPendingVerify()&&
+    updateDue(time(nullptr),lastOta,nap)&&updatePower(powerSource,percent,time(nullptr))){
+   runUpdate(false);
+ }
+ return true;
+}
+static bool fetchPost(bool low){
+ hadWifi=false;
+ int count=config["wifi"].size();
+ if(!count||!config["host"].as<String>().length())return false;
+ WiFi.mode(WIFI_STA);
+ for(int i=0;i<count;i++){
+  int idx=(lastNet+i)%count;
+  if((i!=0||WiFi.status()!=WL_CONNECTED)&&!connectProfile(idx))continue;
+  hadWifi=true;
+  int status=0;
+  if(!synchronize())continue;
+  // On a cold start, the clock may only become valid after connecting to NTP.
+  uint32_t quiet=quietRemaining();
+  if(quiet){nap=quiet;return true;}
+  if(poll(status,low)){
+   lastNet=idx;
+   if(prefs.getUChar("net",0)!=idx)prefs.putUChar("net",idx);
+   return true;
+  }
+  if(status>=400||status==200||Serial.available())break;
+ }
+ return false;
+}
+static uint32_t pressedAt[3]={};
+static bool longPress=false;
+static void buttons(){
+ int keys[]={KEY_R,KEY_M,KEY_L};
+ for(int i=0;i<3;i++){
+  if(digitalRead(keys[i])==LOW){
+   if(!pressedAt[i])pressedAt[i]=millis();
+   if(i==0&&!longPress&&millis()-pressedAt[i]>5000){
+    longPress=true;
+    if(!paused&&blankPanel()){paused=true;prefs.putBool("pause",true);}
+   }
+  }else if(pressedAt[i]){
+   if(!longPress&&millis()-pressedAt[i]>35){
+     if(paused){paused=false;prefs.putBool("pause",false);}
+     if(i==2)manualUntil=millis()+3600000;
+     if(i==1)maskInfos=!maskInfos;
+     userWake=true;
+     nextPoll=0;
+   }
+   pressedAt[i]=0;if(i==0)longPress=false;
+  }
+ }
+}
+static void protect(void*){
+ esp_sleep_enable_timer_wakeup(300000000ULL);esp_deep_sleep_start();
+}
+void setup(){
+ Serial.setRxBufferSize(8192);Serial.begin(115200);
+ gpio_hold_dis((gpio_num_t)LED_PIN);pinMode(LED_PIN,OUTPUT);digitalWrite(LED_PIN,HIGH);
+ for(int pin:{KEY_L,KEY_R,KEY_M}){rtc_gpio_deinit((gpio_num_t)pin);pinMode(pin,INPUT_PULLUP);}
+ uint8_t raw[6];esp_read_mac(raw,ESP_MAC_WIFI_STA);
+ char id[13];snprintf(id,sizeof id,"%02x%02x%02x%02x%02x%02x",raw[0],raw[1],raw[2],raw[3],raw[4],raw[5]);mac=id;
+ if(!prefs.begin("love",false)||!psramFound()||psa_crypto_init()!=PSA_SUCCESS){Serial.println("Storage/PSRAM ERROR");delay(5000);goSleep(600);}
+ WiFi.persistent(false);
+ Wire.begin(39,40,100000);Wire.setTimeOut(20);checkPower();percent=battery();
+ bool first=!prefs.getBool("fs",false);
+ storageReady=LittleFS.begin(first);
+ if(first&&storageReady)prefs.putBool("fs",true);
+ restoreAge();
+ setenv("TZ",TZ_CH,1);tzset();
+ paused=prefs.getBool("pause",false);
+ if(prefs.isKey("cfg"))deserializeJson(config,prefs.getString("cfg",""));
+ lastNet=prefs.getUChar("net",0);
+ const auto cause=esp_sleep_get_wakeup_cause();
+ if(cause==ESP_SLEEP_WAKEUP_EXT1){
+   userWake=true;
+   uint64_t wake=esp_sleep_get_ext1_wakeup_status();
+   if(paused){paused=false;prefs.putBool("pause",false);}
+   if(wake&(1ULL<<KEY_L))manualUntil=millis()+3600000;
+ }
+ if(cause==ESP_SLEEP_WAKEUP_UNDEFINED)serialUntil=millis()+(config["key"].is<String>()?30000:300000);
+ esp_timer_create_args_t watchdogArgs={};watchdogArgs.callback=&protect;watchdogArgs.name="guard";
+ esp_timer_create(&watchdogArgs,&watchdog);esp_timer_start_once(watchdog,210000000ULL);
+ info();
+}
+void loop(){
+ if(!before(manualUntil))manualUntil=0;
+ if(!before(serialUntil))serialUntil=0;
+ static uint32_t pet=0;
+ if(millis()-pet>10000){esp_timer_restart(watchdog,210000000ULL);pet=millis();}
+ processSerial();buttons();
+ if(pressedAt[0]||pressedAt[1]||pressedAt[2]){delay(15);return;}
+ if(paused){sleepNow(0);return;}
+ if(!before(nextPower)){
+  int previous=powerSource;
+  checkPower();percent=battery();nextPower=millis()+10000;
+  if(previous!=powerSource&&powerSource>=0)nextPoll=0;
+ }
+ const bool warned=currentNotice()==Notice::Charge;
+ if(inReserve(powerSource==1,percent,warned)&&!otaPendingVerify()){
+  if(before(serialUntil)){delay(30);return;}
+  if((!warned||prefs.getBool("uncertain",false))&&percent>0){
+   if(waitSeconds()){sleepNow(waitSeconds());return;}
+   if(showNotice(Notice::Charge)&&percent>=6&&!quietRemaining())fetchPost(true);
+  }
+  sleepNow(14400);return;
+ }
+ // A reboot with an uncertain panel must allow a full rest before the confirming refresh.
+ if(otaPendingVerify()&&millis()>(150+REST)*1000){esp_ota_mark_app_invalid_rollback_and_reboot();ESP.restart();}
+ uint32_t quiet=quietRemaining();
+ if(quiet){
+  if(before(serialUntil)){delay(30);return;}
+  sleepNow(quiet);return;
+ }
+ if(!before(nextPoll)&&config["wifi"].size()&&config["host"].as<String>().length()){
+  contact=false;
+  bool ok=fetchPost(false);
+  userWake=false;
+  if(ok)failures=0;else{failures=min(failures+1,6U);nap=min(7200U,300U<<min(4U,failures-1));}
+  if(contact)outage=0;
+  else if(!ok){
+   uint32_t grace=graceRemaining(outage,time(nullptr));
+   if(grace)nap=min(nap,grace);
+   else if(waitSeconds())nap=min(nap,waitSeconds());
+   else if(currentNotice()==Notice::None||currentNotice()==Notice::Charge||prefs.getBool("uncertain",false))
+    showNotice(hadWifi?Notice::Service:Notice::Wifi);
+  }
+  nextPoll=millis()+min<uint32_t>(ok?10U:min(300U,5U<<failures),nap)*1000;
+ }
+ maintainPanel();
+ if(powerSource!=1&&!before(manualUntil)&&!before(serialUntil)&&!otaPendingVerify()&&!Serial.available()){
+  if(!config["wifi"].size())nap=1800;
+  uint32_t age=ageSeconds();
+  if(age<CARE)nap=min(nap,CARE-age);
+  sleepNow(max<uint32_t>(1,nap));
+ }
+ delay(15);
+}

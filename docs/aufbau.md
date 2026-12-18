@@ -1,0 +1,125 @@
+# Eine eigene Installation
+
+[Zurück zur Übersicht](../README.md)
+
+Eine Installation gehört genau zwei Personen. Beide verwenden dieselbe Web-App, aber jedes Konto hat eine eigene Anmeldung, ein eigenes Display und eigene Widget-Einstellungen. Der Geschenkablauf ist optional.
+
+## 1. Das Paar festlegen
+
+`npm ci` legt beim ersten Aufruf eine lokale Kopie von [profile.example.json](../pb/pb_hooks/profile.example.json) als `pb/pb_hooks/profile.json` an. Der [Schnellstart](../README.md#selbst-ausprobieren) verwendet Mia und Noah. Für eigene Namen bearbeite die Kopie **vor dem ersten `npm run setup` und vor dem Build**.
+
+| Feld | Bedeutung |
+| --- | --- |
+| `sender` | Schenkt den Rahmen und wartet zuerst vor einem weissen Display. |
+| `recipient` | Öffnet das Türchen und zeichnet das Herz. |
+| `defaults` | Ausgangswerte für Ort, Kanton und Tankkosten. Später pro Display änderbar. |
+| `library` und `stickers` | Der mitgelieferte Katalog heisst `starter`. Einträge und Dateinummern gehören zusammen. Nummer 24 ist die Otterkarte. |
+| `otaHost` | Hostname für optionale Firmware-Updates, ohne `https://` und ohne Pfad. |
+
+Die beiden Kontonamen beginnen mit einem Kleinbuchstaben und verwenden bis zu 24 Zeichen aus `a–z`, `0–9` und Bindestrich. Die App schreibt den ersten Buchstaben gross. Die Namen sind zugleich Kennungen in Datenbank und Firmware. Ein späteres Umbenennen erfordert eine Migration. Für die endgültige Einrichtung nach einer Probe ist ein frischer Projektordner am einfachsten.
+
+**Das Profil ist Teil der App.** Darin dürfen nur Anzeigedaten stehen. Passwörter, WLAN-Profile und Schlüssel gehören ausschliesslich in die privaten Dateien. Das [Setup](../tools/setup.mjs) erzeugt zufällige Zugangsdaten. `npm run invitations` erstellt zwei getrennte HTML-Karten, die du lokal öffnen und drucken kannst. Für die Adresse auf den Karten setze vorher `LOVE_ORIGIN` auf die endgültige HTTPS-Adresse ohne abschliessenden Schrägstrich.
+
+## 2. App und Datenbank betreiben
+
+Für die Probe startet `npm run local` die gebaute App und PocketBase auf dem eigenen Rechner. Zwei getrennte Browserprofile verhindern, dass die zweite Anmeldung die erste ersetzt. Du kannst das Herz und die Antwort durchspielen, auch wenn während der Probe kein Gerät den Empfang bestätigt. Über **Hilfe → Einführung beenden** wechseln beide Konten direkt in den Alltag.
+
+Für den Betrieb mit zwei Rahmen eignet sich [Docker Compose](../compose.yaml). Auf dem Rechner mit dem fertig eingerichteten Profil einmal `npm run setup` ausführen. Die Web-App braucht auf dem Server `.private/server.json`, PocketBase zusätzlich `.private/internal`. Die Zugangskarten, `access.json`, `devices.json` und die Signaturschlüssel bleiben auf dem Einrichtungsrechner.
+
+```sh
+cp deploy/config.example .env
+# In .env die eigene HTTPS-Adresse als LOVE_ORIGIN eintragen.
+docker compose up -d --build --wait
+```
+
+Die App lauscht standardmässig auf `127.0.0.1:3240`. Ein HTTPS-Reverse-Proxy oder Tunnel leitet die konfigurierte Adresse dorthin. PocketBase bleibt im internen Docker-Netz. Beim Umzug von einem lokalen Test in Docker entsteht ein neuer Datenbestand im Volume `data`. Für ein vorhandenes System Datenbank, Profil und zugehörige Schlüssel gemeinsam sichern und wiederherstellen.
+
+## 3. Zwei reTerminal E1002 vorbereiten
+
+Die Firmware ist für das **E1002 mit 7,3 Zoll Spectra 6**, ESP32-S3, 32 MiB Flash und 8 MiB OPI-PSRAM gebaut. Die letzte geprüfte Karte liegt im internen Flash. Eine SD-Karte ist dafür optional.
+
+Die Hardwarewerkzeuge sind auf macOS ausgelegt. Die getestete Kombination verwendet Python 3.12, Arduino CLI 1.6.0, ESP32-Core 4.0.0, GxEPD2 1.6.9, Adafruit GFX 2.0.0 und ArduinoJson 7.4.3. Prüfe bei anderen Installationen die Pfade zum ESP32-Werkzeugpaket in [build.sh](../tools/build.sh), [backup.py](../tools/backup.py) und [flash.py](../tools/flash.py).
+
+```sh
+python3 -m venv .venv
+.venv/bin/python -m pip install -r tools/requirements.txt
+./tools/build.sh
+```
+
+Der Build erzeugt beim ersten Mal Schlüssel unter `~/.local/share/eink2love/ota/`. Sichere diesen Ordner vertraulich. Ein anderer Schlüsselsatz erfordert eine Neueinrichtung der Geräte über USB.
+
+### Zuordnung und WLAN
+
+Stecke zuerst nur einen Rahmen an. Bestimme seinen seriellen Anschluss und die WLAN-MAC des ESP32 mit `esptool --port "$PORT" read-mac`. Wiederhole das für den zweiten Rahmen. Lege die Zuordnung als `.private/displays.json` an. Ersetze die beiden Beispieladressen durch zwölf kleingeschriebene Hex-Zeichen ohne Doppelpunkte.
+
+```json
+{
+  "020000000001": "noah",
+  "020000000002": "mia"
+}
+```
+
+In der von `setup` angelegten `.private/devices.json` stehen die App-Adresse und bis zu zwei 2,4-GHz-Netze. Für nur ein Netz den zweiten Eintrag weglassen. Die Werte hier sind Platzhalter.
+
+```json
+{
+  "host": "https://eink2love.example.org",
+  "wifi": [
+    { "ssid": "Netz 1", "pass": "<WLAN-Passwort 1>" },
+    { "ssid": "Netz 2", "pass": "<WLAN-Passwort 2>" }
+  ]
+}
+```
+
+### Erstinstallation
+
+**`install` löscht den Flash des gewählten Geräts.** Prüfe Anschluss, MAC und Person vor jedem Durchlauf. Das [Backup-Werkzeug](../tools/backup.py) liest den 32-MiB-Flash aus, verifiziert ihn am Gerät und speichert eine Prüfsumme. `flash.py` setzt diese Sicherung voraus. Setze `PORT` auf den seriellen Anschluss, `MAC` auf die zwölf Hex-Zeichen und `PERSON` auf die zugeordnete Kennung aus `.private/displays.json`.
+
+```sh
+.venv/bin/python tools/backup.py "$PORT" "$MAC"
+.venv/bin/python tools/flash.py install "$PORT" "$MAC"
+.venv/bin/python tools/usb.py configure "$PORT" "$MAC" --owner "$PERSON"
+.venv/bin/python tools/usb.py info "$PORT" "$MAC"
+```
+
+Nach der Einrichtung den ersten Bildwechsel abwarten. Ein Rahmen zeigt den QR-Code, der andere bleibt weiss. Ein kurzer Druck links schaltet für eine Stunde den Live-Empfang ein. Die mittlere Taste wechselt zwischen Karte und Widgets. Rechts kurz drücken ruft Post ab, etwa fünf Sekunden halten leert und pausiert das Display.
+
+## 4. Optionale Funkupdates
+
+Die normale Kartenübertragung funktioniert ohne Update-Dienst. Für OTA braucht es den eigenen Hostnamen im Profil, eine eigene Cloudflare-Access-Anwendung und je Gerät ein Service-Token. In der Serverkonfiguration stehen `CF_TEAM` und `CF_AUD`. In `.private/devices.json` erhält jedes Konto neben `host` und `wifi` einen eigenen Eintrag mit `client` und `secret`. Diese Werte gelangen beim Konfigurieren per USB aufs Gerät.
+
+Der [OTA-Dienst](../deploy/ota.mjs) läuft im Compose-Profil `ota` auf Port 8188. Verbinde deinen Tunnel gezielt mit diesem Dienst für den Pfad `/eink2love/`. Das [Beispiel für eine Docker-Bridge](../deploy/compose.dev.yaml) setzt eine passende lokale Netzwerkumgebung voraus. Prüfe die Bindung vor dem Einsatz. Der Dienst prüft die Access-Identität und liefert nur das Manifest und verschlüsselte Firmwaredateien.
+
+Das [Release-Werkzeug](../tools/ota_tool.py) prüft das signierte Paket gegen den lokalen Build und legt es im Ordner `releases/` ab.
+
+```sh
+./tools/build.sh
+.venv/bin/python tools/ota_tool.py publish --target local
+```
+
+Übertrage aus `releases/` zuerst die neue `fw-<Version>.enc` und zuletzt `manifest.bin` in das gleichnamige Verzeichnis auf dem Server. Starte dort den Dienst mit `docker compose --profile ota up -d --build ota`. Der Container muss die Dateien lesen können. Die Firmware prüft das Update vor dem Wechsel der Startpartition. Der erste erfolgreiche Abgleich mit der App bestätigt die neue Version. Bei einem fehlgeschlagenen Start ist ein Rückfall auf die vorherige Firmware vorgesehen.
+
+Nach dem Geschenkablauf prüft das Gerät bei einem regulären Abruf etwa einmal täglich auf Updates. Auf Akku gilt dafür eine Schwelle von 50 %, am Kabel bei bekanntem Ladestand 30 %. Das Display wacht dafür nicht eigens auf.
+
+## Entwicklung und Tests
+
+```sh
+npm run typecheck
+npm test
+.venv/bin/python -m unittest discover -s tests -p 'test_*.py'
+npx playwright install chromium webkit
+npm run build
+npm run test:browser
+```
+
+Die [Browsertests](../tests/run.mjs) verwenden temporäre Datenbanken, zwei Browser und simulierte Displays. Dafür müssen die lokalen Ports 8243, 8244 und 3244 frei sein. Mit `CLOCK_TEST=1 npm run test:browser` wartet der Test zusätzlich bis zur nächsten geplanten Freigabe und kontrolliert die Empfangsbestätigung.
+
+| Bereich | Einstieg in den Code |
+| --- | --- |
+| Eingabe und Entwürfe | [Zeichenfläche](../src/ui/Paper.tsx), [lokale Entwürfe](../src/lib/drafts.ts), [Fotoimport](../src/lib/photo.ts) |
+| Farbe und Schrift | [Dithering](../src/lib/dither.ts), [Bildformat](../src/lib/panel.ts), [Pixelschriften](../src/server/typeset.ts) |
+| Widgets | [Auswahl](../src/lib/visibility.ts), [Datenquellen](../src/server/sources.ts), [Platzierung](../src/server/widgets.ts) |
+| Versand | [API](../src/server/api.ts), [PocketBase-Transaktionen](../pb/pb_hooks/post.js), [Geräteabruf](../src/server/device.ts) |
+| Display | [Firmware](../firmware/eink2love/eink2love.ino), [Ruhezeiten](../firmware/eink2love/schedule.h), [Warnungen](../firmware/eink2love/notice.h) |
+
+Die [Tagesillustrationen](../output/tiere/README.md) bilden die Grundlage des öffentlichen Stickerkatalogs. Hinweise zu den mitgelieferten [Schriften](../public/widget-fonts.txt) und zum [Modell für freigestellte Fotos](../models/README.md) liegen bei den jeweiligen Dateien.

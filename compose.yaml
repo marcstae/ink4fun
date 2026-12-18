@@ -1,0 +1,53 @@
+name: eink2love
+x-restricted: &restricted
+  restart: unless-stopped
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  tmpfs:
+    - /tmp:size=64m,mode=1777,noexec,nosuid
+  logging:
+    driver: local
+    options: {max-size: 5m, max-file: "2"}
+services:
+  db:
+    <<: *restricted
+    build: ./pb
+    volumes:
+      - data:/pb/pb_data
+      - ./.private/internal:/run/love/internal:ro
+    networks: [storage]
+  web:
+    <<: *restricted
+    build: {context: ., target: web}
+    depends_on:
+      db: {condition: service_healthy}
+    environment:
+      LOVE_ORIGIN: "${LOVE_ORIGIN:-http://127.0.0.1:3240}"
+      PB_ORIGIN: http://db:8090
+    volumes:
+      - ./.private/server.json:/run/love/server.json:ro
+    networks: [storage, ingress]
+    ports:
+      - "127.0.0.1:${WEB_PORT:-3240}:3240"
+    healthcheck:
+      test: ["CMD","node","-e","fetch('http://127.0.0.1:3240/manifest.webmanifest').then(r=>process.exit(r.ok?0:1))"]
+      interval: 30s
+      timeout: 6s
+      retries: 3
+  ota:
+    <<: *restricted
+    profiles: [ota]
+    build: {context: ., target: ota}
+    environment:
+      CF_TEAM: "${CF_TEAM:-}"
+      CF_AUD: "${CF_AUD:-}"
+    volumes:
+      - ./releases:/releases:ro
+    networks: [updates]
+networks:
+  storage: {internal: true}
+  ingress: {}
+  updates: {}
+volumes:
+  data: {}

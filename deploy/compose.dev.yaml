@@ -1,0 +1,8 @@
+# Only the Docker bridge used by the existing cloudflared container on dev.
+services:
+  web:
+    ports: !override
+      - "172.17.0.1:3240:3240"
+  ota:
+    ports:
+      - "172.17.0.1:8188:8188"

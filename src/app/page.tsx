@@ -1,0 +1,218 @@
+'use client'
+
+import {useCallback,useEffect,useRef,useState,type FormEvent} from 'react'
+import {ArrowRight,BookHeart,Check,CircleHelp,Eye,EyeOff,Heart,LoaderCircle,LogOut,Mail,Monitor,PenLine,RefreshCw,X} from 'lucide-react'
+import Help from '../ui/Help.tsx'
+import Editor from '../ui/Editor.tsx'
+import {HeartGuide} from '../ui/Paper.tsx'
+import {syncThumbnails} from '../ui/Thumbnail.tsx'
+import Collection from '../ui/Collection.tsx'
+import Display,{powerLabel} from '../ui/Display.tsx'
+import {Dialog,IconButton,Logo} from '../ui/common.tsx'
+import {AppError,call,imageUrl,message} from '../lib/client.ts'
+import {draftKey,initial,loadDraft,saveDraft} from '../lib/drafts.ts'
+import {empty} from '../lib/drawing.ts'
+import {addSticker} from '../lib/stickers.ts'
+import {isPerson,sender,recipient,nameOf,other,type Account,type Entry} from '../lib/model.ts'
+
+type Tab='studio'|'library'|'post'|'display'
+const tabs=[{id:'studio',name:'Zeichnen',icon:PenLine},{id:'library',name:'Sticker',icon:BookHeart},{id:'post',name:'Post',icon:Mail},{id:'display',name:'Display',icon:Monitor}] as const
+
+function Login({signed,problem}:{signed:()=>Promise<void>;problem:string}){
+ const [error,fail]=useState('')
+ const [busy,lock]=useState(false)
+ const [visible,reveal]=useState(false)
+ const [remote,setRemote]=useState<boolean>()
+ useEffect(()=>{
+  if(new URLSearchParams(location.search).has('anmeldung')){
+   fail('Anmeldung fehlgeschlagen. Bitte nochmals versuchen.')
+   history.replaceState(null,'','/')
+  }
+  call<{pocketId:boolean}>('auth').then(data=>setRemote(data.pocketId)).catch(e=>fail(message(e)))
+ },[])
+ async function login(e:FormEvent<HTMLFormElement>){
+  e.preventDefault()
+  const data=new FormData(e.currentTarget)
+  const user=String(data.get('user')).trim().toLowerCase()
+  lock(true);fail('');reveal(false)
+  try{
+   if(!isPerson(user))throw new Error('Name oder Passwort stimmt nicht.')
+   await call('login',{user,password:data.get('password')})
+   await signed()
+  }catch(e){fail(message(e))}finally{lock(false)}
+ }
+ return <main className="login">
+  <div className="login-pair">
+   <section className="postcard">
+    <Logo/>
+    <div className="postcard-art">
+     <div className="postmark" aria-hidden="true"><Heart size={25} fill="currentColor"/><span>24</span></div>
+     <img src="/otter.webp" alt="Zwei Otter halten sich an den Pfoten."/>
+    </div>
+    <h1>Post für zwei.</h1>
+    <p>Was du hier zeichnest, erscheint auf dem anderen Display.</p>
+   </section>
+   <section className="signin">
+    <form onSubmit={login} className="stack">
+     <h2>Schön, bist du da.</h2>
+     {remote===false&&<>
+      <label>Name<input type="text" name="user" autoComplete="username" autoCorrect="off" spellCheck={false} placeholder="Dein Vorname" maxLength={30} required/></label>
+      <div className="password">
+       <label>Passwort<input type={visible?'text':'password'} name="password" autoComplete="current-password" autoCapitalize="none" autoCorrect="off" spellCheck={false} placeholder="Dein Zugang" required maxLength={256}/></label>
+       <IconButton label={visible?'Passwort verbergen':'Passwort anzeigen'} onClick={()=>reveal(!visible)}>{visible?<EyeOff/>:<Eye/>}</IconButton>
+      </div>
+     </>}
+     {(error||problem)&&<p className="error" role="alert">{error||problem}</p>}
+     {remote===undefined?<button type="button" className="subtle" onClick={()=>location.reload()}>{error?'Erneut versuchen':'Lädt …'}</button>:
+      remote?<button type="button" className="primary" onClick={()=>location.assign('/api/pocket-id')}>Mit Pocket ID anmelden<ArrowRight/></button>:
+      <button type="submit" className="primary" disabled={busy}>{busy?'Anmelden …':'Anmelden'}<ArrowRight/></button>}
+    </form>
+   </section>
+  </div>
+ </main>
+}
+function Welcome({account,begin}:{account:Account;begin:()=>void}){
+ const {me,phase,entries}=account
+ const first=phase===0&&me===recipient
+ const waiting=phase===0&&me===sender
+ const latest=entries.find(e=>e.kind==='post')
+ const title=first?'Hoi '+nameOf(recipient)+'.':waiting?'Bereit für '+nameOf(recipient)+'?':'Post von '+nameOf(recipient)+'.'
+ const description=first?'Zwischen den Ottern fehlt ein Herz. Zeichne es dazu und schick das Bild an '+nameOf(sender)+'.':waiting?'Dein Display bleibt weiss, bis '+nameOf(recipient)+' die erste Karte schickt.':
+  'Zeichne etwas dazu und schick das Bild zurück an '+nameOf(recipient)+'.'
+ return <main className="welcome">
+  <article>
+   <div className="intro-art">{latest?<img src={imageUrl(latest.id)} alt="Eure gerade verschickte Karte"/>:<div className="gift-picture"><img src="/otter.webp" alt="Zwei Otter mit Platz für ein Herz"/>{first&&<HeartGuide/>}</div>}</div>
+   <div className="intro-text">
+    {first&&<p className="eyebrow">Töörlii Nummer 24 <span aria-label="Herz">❤️</span></p>}
+    <h1>{title}</h1><p>{description}</p>
+    {waiting&&<div className="ready-list">
+     <span className={account.ready?'ok':''}>{account.ready?<Check/>:<RefreshCw/>}{account.ready?'Beide Displays sind bereit.':'Warte, bis beide Displays bereit sind.'}</span>
+     {!account.ready&&<small>Zum Aufwecken an beiden Displays kurz links drücken. Nach drei schnellen Bildwechseln gibt es eine Pause von drei Minuten.</small>}
+     {!!account.device.seen&&<small>Dein Display · {powerLabel(account)}</small>}
+    </div>}
+    {!waiting&&<button className="primary" onClick={begin}>{first?'Herz zeichnen':'Weiterzeichnen'}<ArrowRight/></button>}
+    {first&&<span className="signature">Made with love by {nameOf(sender)}</span>}
+   </div>
+  </article>
+ </main>
+}
+
+export default function Home(){
+ const [account,setAccount]=useState<Account|null|undefined>()
+ const [problem,fail]=useState('')
+ const [notice,say]=useState('')
+ const [tab,select]=useState<Tab>('studio')
+ const [focus,setFocus]=useState(false)
+ const [edit,setEdit]=useState<Entry>()
+ const [version,fresh]=useState(0)
+ const [started,begin]=useState(false)
+ const [dialog,setDialog]=useState<'help'|'profile'|'skip'>()
+ const [offline,setOffline]=useState(false)
+ const seq=useRef(0),prior=useRef<number|undefined>(undefined)
+ const refresh=useCallback(async()=>{
+  const ticket=++seq.current
+  try{
+   const next=await call<Account>('state')
+   if(seq.current!==ticket)return
+   if(prior.current!==undefined&&prior.current!==next.phase){
+    begin(false);setFocus(false)
+    if(next.phase===0){select('studio');setEdit(undefined);setDialog(undefined)}
+   }
+   syncThumbnails(next)
+   prior.current=next.phase;setAccount(next);fail('');setOffline(false)
+  }catch(e){
+   if(seq.current!==ticket)return
+   if(e instanceof AppError&&e.status===401){
+    syncThumbnails()
+    setAccount(null);prior.current=undefined;setDialog(undefined);setFocus(false);begin(false);setEdit(undefined);select('studio');fail('')
+   }else{
+    setOffline(true);fail(message(e));setAccount(a=>a===undefined?null:a)
+   }
+  }
+ },[])
+ useEffect(()=>{
+  void refresh()
+  const wake=()=>{if(!document.hidden)void refresh()}
+  const offline=()=>setOffline(true)
+  window.addEventListener('online',wake);window.addEventListener('offline',offline);document.addEventListener('visibilitychange',wake)
+  if('serviceWorker' in navigator&&process.env.NODE_ENV==='production')navigator.serviceWorker.register('/sw.js').catch(()=>{})
+  return ()=>{window.removeEventListener('online',wake);window.removeEventListener('offline',offline);document.removeEventListener('visibilitychange',wake)}
+ },[refresh])
+ useEffect(()=>{
+  if(!account)return
+  const interval=setInterval(()=>{if(!document.hidden)void refresh()},account.phase!==4?3500:tab==='post'||tab==='display'?5000:15000)
+  return ()=>clearInterval(interval)
+ },[account?.phase,refresh,tab])
+ useEffect(()=>{
+  if(!notice)return
+  const t=setTimeout(()=>say(''),4400)
+  return ()=>clearTimeout(t)
+ },[notice])
+ if(account===undefined)return <div className="loading"><Logo/><LoaderCircle className="spin"/></div>
+ if(!account)return <Login signed={refresh} problem={problem}/>
+ const gift=account.phase<4
+ const drawing=gift?started:tab==='studio'
+ function go(next:Tab){
+  setEdit(undefined);select(next);setFocus(false)
+ }
+ async function openCopy(id:string,title:string){
+  const key=draftKey(account!.me,4)
+  const existing=await loadDraft(key)
+  if(tab==='library'){
+   const sheet=await addSticker(existing?.sheet||empty(),id,title)
+   await saveDraft(key,{...initial(sheet),inserted:sheet.stickers.at(-1)?.id})
+  }else{
+   if(existing&&(existing.sheet.base||existing.sheet.lines.length||existing.sheet.texts.length||existing.sheet.stickers.length)&&!confirm('Deinen aktuellen Entwurf durch diese Kopie ersetzen?'))return false
+   await saveDraft(key,initial(empty(id)))
+  }
+  go('studio');fresh(n=>n+1);return true
+ }
+ function finish(status:string,keepDraft=false){
+  say(status)
+  if(!keepDraft){
+   if(edit)go('post')
+   if(!gift)fresh(n=>n+1)
+  }
+  void refresh()
+ }
+ async function action(path:'logout'|'skip'){
+  try{
+   await call(path,path==='skip'?{phase:account!.phase}:{})
+   setDialog(undefined);setFocus(false);begin(false)
+   if(path==='logout'){syncThumbnails();go('studio');prior.current=undefined}
+   await refresh()
+  }catch(e){say(message(e))}
+ }
+ const help=()=>setDialog('help')
+ const close=()=>setDialog(undefined)
+ return <div className={'app '+(drawing?'is-editor ':'')+(focus?'is-focus ':'')+(gift?'gift ':'')}>
+  {!focus&&<header className="app-header">
+   <Logo/>
+   {!gift&&<nav aria-label="Navigation">{tabs.map(({id,name,icon:Icon})=>
+    <button key={id} aria-current={tab===id?'page':undefined} onClick={()=>go(id)}><Icon/>{name}</button>
+   )}</nav>}
+   <div className="row tight">
+    <IconButton label="Hilfe" onClick={help}><CircleHelp/></IconButton>
+    <button className="avatar" aria-label="Konto" onClick={()=>setDialog('profile')}>{nameOf(account.me)[0]}</button>
+   </div>
+  </header>}
+  {offline&&<div className="offline" role="alert">Keine Verbindung · Entwürfe bleiben lokal. <button onClick={()=>void refresh()} className="link">Erneut versuchen</button></div>}
+  {drawing?<Editor key={[account.me,account.phase,version,edit?.id].join('_')} account={account} focus={focus} setFocus={setFocus} edit={edit} done={finish} cancel={()=>go('post')} help={help}/>:
+   gift?<Welcome account={account} begin={()=>begin(true)}/>:
+   tab==='display'?<Display account={account} done={finish}/>:
+   <Collection key={account.me+tab} account={account} library={tab==='library'} done={finish} copy={openCopy} edit={entry=>{go('studio');setEdit(entry)}}/>}
+  {notice&&<div className="toast" role="status">{notice}<IconButton label="Hinweis schliessen" onClick={()=>say('')}><X/></IconButton></div>}
+  {dialog==='help'&&<Help account={account} close={close} skip={()=>setDialog('skip')}/>}
+  {dialog==='profile'&&<Dialog title={nameOf(account.me)} close={close}>
+   <div className="menu-list">
+    <p className="muted">Deine Karten gehen an {nameOf(other(account.me))}.</p>
+    <button onClick={help}><CircleHelp/>Hilfe</button>
+    <button onClick={()=>void action('logout')}><LogOut/>Abmelden</button>
+   </div>
+  </Dialog>}
+  {dialog==='skip'&&<Dialog title="Einführung beenden?" close={close}>
+   <div className="stack"><p>Ihr wechselt beide dauerhaft in den normalen Betrieb. Die Begrüssung auf dem Display von {nameOf(recipient)} wird entfernt. Es wird keine Karte verschickt.</p>
+   <button onClick={close} className="primary">Zurück zur Einführung</button><button className="link" onClick={()=>void action('skip')}>Für beide beenden</button></div>
+  </Dialog>}
+ </div>
+}
