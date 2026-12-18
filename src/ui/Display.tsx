@@ -1,6 +1,6 @@
 import {useEffect,useRef,useState,type PointerEvent} from 'react'
-import {ArrowDown,ArrowUp,ArrowUpDown,GripVertical,ChevronLeft,BatteryLow,CalendarDays,CloudSun,Eye,Mountain,BusFront,Newspaper,RefreshCw,Save,Snowflake,CalendarHeart,PawPrint,Telescope,Map,MapPinned,Fuel,MountainSnow,Waves,CableCar,Repeat2,ChevronDown,ChevronRight,WifiOff,Moon,Plug,Radio,BookOpen,Pin} from 'lucide-react'
-import {swissTime,widgetTitles,widgetLimit,validFuel,type Account,type Settings,type Widget} from '../lib/model.ts'
+import {ArrowDown,ArrowUp,ArrowUpDown,GripVertical,ChevronLeft,BatteryLow,CalendarDays,CloudSun,Eye,Mountain,BusFront,Newspaper,RefreshCw,Save,Snowflake,CalendarHeart,PawPrint,Telescope,Map,MapPinned,Fuel,MountainSnow,Waves,CableCar,Repeat2,ChevronDown,ChevronRight,WifiOff,Moon,Plug,Radio,BookOpen,Pin,Clock3} from 'lucide-react'
+import {swissTime,widgetTitles,widgetLimit,validFuel,liveContact,type Account,type Settings,type Widget} from '../lib/model.ts'
 import {call,readable,request,message} from '../lib/client.ts'
 import {WidgetOptions,type Stories} from './WidgetOptions.tsx'
 import {Dialog,IconButton} from './common.tsx'
@@ -18,7 +18,7 @@ const groups:Record<string,Widget[]>={
 const layouts={full:'Vollbild',both:'Mit Widgets'} as const
 export function powerLabel(account:Account){
  const d=account.device
- const mode=d.power==='usb'?'USB':d.power==='live'?'Live':d.power==='battery'?'Akku':d.power==='low'?'Bitte laden':'Unbekannt'
+ const mode=d.power==='usb'?'USB':liveContact(d,account.time)?'Live':d.power==='live'?'Zuletzt live':d.power==='battery'?'Akku':d.power==='low'?'Bitte laden':'Unbekannt'
  return mode+(d.seen&&d.battery>=0?' · ca. '+d.battery+' %':'')
 }
 function DeviceStatus({account}:{account:Account}){
@@ -28,13 +28,21 @@ function DeviceStatus({account}:{account:Account}){
  const low=d.power==='low',usb=d.power==='usb'
  const overdue=!!d.seen&&!low&&time>d.expected+30*60000
  const night=d.power==='battery'&&hour>=1&&hour<5
+ const lastLive=d.power==='live'&&!liveContact(d,time)
  const age=Math.floor((time-d.seen)/60000)
  const contact=age<1?'Kontakt vor wenigen Sekunden':age<60?'Kontakt vor '+age+' Min.':'Zuletzt '+readable(d.seen)
- const mode=!d.seen?'Noch kein Kontakt':low?'Akku fast leer':overdue?'Kein Kontakt':usb?'Am Kabel':night?'Ruhe bis 05:00':d.power==='live'?'Live auf Akku':d.power==='battery'?'Auf Akku':'Verbunden'
- const Glyph=low?BatteryLow:overdue?WifiOff:usb?Plug:night?Moon:Radio
+ const [mode,Glyph]:[string,typeof Radio]=
+  !d.seen?['Noch kein Kontakt',Radio]:
+  low?['Akku fast leer',BatteryLow]:
+  overdue?['Kein Kontakt',WifiOff]:
+  usb?['Am Kabel',Plug]:
+  night?['Ruhe bis 05:00',Moon]:
+  lastLive?['Zuletzt live',Clock3]:
+  d.power==='live'?['Live auf Akku',Radio]:
+  [d.power==='battery'?'Auf Akku':'Verbunden',Radio]
  const hours=d.runtimeHours
  const remaining=hours!=null&&hours>0?(hours>=48?Math.round(hours/24)+' Tage':hours+' Std.'):''
- const hint=!d.seen?'Display einschalten':low?'USB-C anschliessen':overdue||usb||d.battery<0?contact:remaining?'Noch ca. '+remaining:'Laufzeit wird ermittelt'
+ const hint=!d.seen?'Display einschalten':low?'USB-C anschliessen':overdue||usb||lastLive||d.battery<0?contact:remaining?'Noch ca. '+remaining:'Laufzeit wird ermittelt'
  const rest=d.seen+d.wait*1000
  return <>
   <button className={'panel-status'+(low||overdue?' attention':'')} onClick={()=>open(true)} aria-haspopup="dialog">

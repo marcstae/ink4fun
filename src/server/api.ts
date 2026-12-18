@@ -2,7 +2,7 @@ import {readFile} from 'node:fs/promises'
 import sharp from 'sharp'
 import {appOrigin,authenticate,check,config,createSession,json,lockCalendar,Problem,rpc,settingsOf,sha,verifyOrigin} from './security.ts'
 import {finishLogin,loginRedirect} from './pocketid.ts'
-import {type Account,type Device,type Widget,defaults,isBuiltIn,categoryKey,fallbackCategory} from '../lib/model.ts'
+import {type Account,type Device,type Widget,defaults,isBuiltIn,categoryKey,fallbackCategory,liveContact} from '../lib/model.ts'
 import {block,packSize,valid} from '../lib/panel.ts'
 import {assetPack,assetPath,decodePack,imagePack,includedUploads,preview} from './render.ts'
 import {device,nextCheck} from './device.ts'
@@ -18,7 +18,6 @@ const lookups={places,stations,'snow-stations':snowStations,regions,resorts,wate
 
 const cardId=/^[a-z0-9]{15}$/
 type Receiver=Pick<Device,'seen'|'power'|'ack'>
-const expected=({seen,power}:Receiver)=>seen+(['usb','live'].includes(power)?10:nextCheck(seen,0))*1000
 const secure=()=>appOrigin().startsWith('https://')
 const cookieName=()=>secure()?'__Host-e2l':'e2l'
 function cookie(value:string){
@@ -94,6 +93,7 @@ async function route(req:Request,parts:string[]){
     me.entries=me.entries.filter(e=>e.kind!=='motif'||!includedUploads.has(e.id))
     const d=me.device
     d.runtimeHours=runtimeHours(JSON.parse(batteryLog||'[]'),d.battery,me.time)
+    const expected=(r:Receiver)=>r.seen+(r.power==='usb'||liveContact(r,me.time)?10:nextCheck(r.seen,0))*1000
     d.expected=expected(d)
     const visible=(r:Receiver)=>r.power!=='low'&&me.time<=expected(r)+30*60000?r.ack:''
     const sent=visible(recipient),received=visible(d)

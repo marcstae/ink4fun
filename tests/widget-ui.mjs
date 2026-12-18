@@ -51,6 +51,22 @@ try{
  const submit=button(page,'Speichern')
  assert.ok(await submit.isDisabled())
  await dock()
+ const live=await state(page),status=page.locator('.panel-status')
+ await page.route('**/api/state',route=>route.fulfill({json:live}))
+ for(const [age,label] of [[89000,'Live auf Akku'],[90000,'Zuletzt live'],[5000,'Live auf Akku']]){
+  Object.assign(live.device,{power:'live',seen:live.time-age,expected:live.time+10000,battery:72,runtimeHours:120})
+  await page.evaluate(()=>window.dispatchEvent(new Event('online')))
+  await status.getByText(label,{exact:true}).waitFor()
+  assert.ok(await submit.isDisabled())
+  if(age===90000){
+   assert.match(await status.innerText(),/Kontakt vor 1 Min/)
+   await status.click()
+   assert.match(await dialog.innerText(),/Zuletzt live · ca. 72 %/)
+   await button(dialog,'Schliessen').click()
+  }
+ }
+ await page.unroute('**/api/state')
+ console.log('Live-Anzeige während des Bildwechsels, nach Funkstille und nach dem nächsten Kontakt OK')
  await click('Mit Widgets')
  assert.ok(await submit.isEnabled())
  await click('Vollbild')

@@ -49,6 +49,8 @@ export function displayLayout(s:Settings):Layout{
 export const validFuel=(s:Settings)=>[s.detourKm,s.consumption,s.fillLitres].every(Number.isFinite)&&
  s.detourKm>=0&&s.detourKm<=1000&&s.consumption>=0.1&&s.consumption<=100&&s.fillLitres>=1&&s.fillLitres<=500
 export interface Device {seen:number; power:string; battery:number; firmware:string; ack:string; hash:string; wait:number; runtimeHours:number|null; expected:number; widgetsHidden:boolean}
+// A live hour can end in deep sleep without a final status report. Allow time for a full panel refresh.
+export const liveContact=(d:Pick<Device,'power'|'seen'>,now:number)=>d.power==='live'&&d.seen>0&&now-d.seen<90_000
 export interface Entry {id:string; author:Person; kind:'post'|'motif'; title:string; category:string; due:number; createdAt:number; shown:number; version:number; planned:boolean; onDisplay?:boolean}
 export interface Account {
  me:Person; phase:number; settings:Settings; calendarSet:boolean; device:Device; ready:boolean

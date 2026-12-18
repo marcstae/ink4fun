@@ -5,6 +5,7 @@ import {randomUUID} from 'node:crypto'
 import {DatabaseSync} from 'node:sqlite'
 import {setTimeout as delay} from 'node:timers/promises'
 import {handle} from '../src/server/api.ts'
+import {nextCheck} from '../src/server/device.ts'
 import {appOrigin,sha} from '../src/server/security.ts'
 import {sender,recipient,defaults} from '../src/lib/model.ts'
 import sharp from 'sharp'
@@ -263,7 +264,15 @@ const arrived=await delivery(recipient)
 assert.equal(arrived.card.id,newer.id)
 await send('device',recipient,arrived.card)
 assert.deepEqual(await visible(),[newer.id])
-localDb.prepare("UPDATE love_people SET power='usb',seen=? WHERE person=?").run(Date.now()-31*60000,recipient)
+const report=localDb.prepare('UPDATE love_people SET power=?,seen=? WHERE person=?')
+const seen=Date.now()
+report.run('live',seen,recipient)
+assert.equal((await state(recipient)).device.expected,seen+10000)
+const last=seen-3*60000
+report.run('live',last,recipient)
+assert.equal((await state(recipient)).device.expected,last+nextCheck(last,0)*1000)
+assert.deepEqual(await visible(),[newer.id])
+report.run('usb',seen-31*60000,recipient)
 assert.deepEqual(await visible(),[])
 localDb.close()
 await send('device',recipient,arrived.card)
