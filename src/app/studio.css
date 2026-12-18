@@ -140,7 +140,7 @@
  .app.is-editor .app-header{height:48px;padding:2px 12px;flex:none}
  .app.is-editor .app-header nav{display:flex;position:static;background:none;border:0;gap:2px;padding:0}
  .app.is-editor .app-header nav button{display:flex;min-width:44px;padding:4px 9px;flex-direction:row;font-size:.86rem}
- .app.is-editor .brand{font-size:1.15rem}.app.is-editor .brand img{width:30px;height:30px}
+ .app.is-editor .brand svg{width:100px}.app.is-editor .brand img{width:30px;height:30px}
  .app.is-editor .avatar{width:37px;min-height:37px;font-size:1.1rem}
  .studio{display:grid;grid-template-columns:100px minmax(0,1fr) 106px;grid-template-rows:44px minmax(0,1fr) auto;gap:3px;padding:4px 6px max(5px,var(--safe-bottom))}
  .studio-body,.studio .studio-top{display:contents}
@@ -184,7 +184,7 @@
 }
 @media(max-width:760px) and (orientation:landscape) and (max-height:530px){
  .app.is-editor .app-header nav button svg{display:none}
- .app.is-editor .brand>span{display:none}
+ .app.is-editor .brand svg{display:none}
  .studio{grid-template-columns:92px minmax(0,1fr) 100px;padding-inline:2px}
  .studio .toolbox{padding:2px}
 }

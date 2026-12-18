@@ -26,6 +26,9 @@ const original=await state(page)
 try{
  assert.equal(original.phase,4)
  await page.locator('.paper').waitFor()
+ const logo=page.locator('.app-header').getByRole('img',{name:'eink2love',exact:true})
+ assert.ok(await logo.isVisible())
+ assert.ok(await logo.locator('svg').isVisible())
  assert.ok(await button(page,'Senden').isDisabled())
  await click('Blau')
  await line(page,[[100,50],[101,60],[110,70],[190,186],[200,166]])
@@ -227,6 +230,12 @@ try{
  assert.equal(await position('Mit Widgets'),'true')
  assert.deepEqual((await state(page)).settings.layout,'both')
  console.log('Poststatus und Vollbild über die mittlere Taste ohne Neuladen OK')
+ for(const [width,height,inset] of [[741,824,0],[874,402,62]]){
+  await page.setViewportSize({width,height})
+  await page.locator('.app').evaluate((el,x)=>{el.style.paddingInline=x+'px'},inset)
+  const [mark,nav,profile]=await page.locator('.app-header > *').evaluateAll(els=>els.map(el=>el.getBoundingClientRect()))
+  assert.ok(nav.left-mark.right>=12&&profile.left-nav.right>=12&&profile.right<=width-inset)
+ }
  await click('Konto')
  await inDialog('Abmelden')
  await button(page,'Anmelden').waitFor()

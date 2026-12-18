@@ -9,7 +9,21 @@ export function IconButton({label,children,...props}:ButtonHTMLAttributes<HTMLBu
  return <button type="button" aria-label={label} title={label} {...props} className={'icon '+(props.className||'')}>{children}</button>
 }
 export function Logo(){
- return <span className="brand"><img alt="" width="35" height="35" src="/icon.svg"/><span>eink<span>2</span>love</span></span>
+ return <span className="brand" role="img" aria-label="eink2love">
+  <img alt="" width="35" height="35" src="/icon.svg?v=2"/>
+  <svg viewBox="0 0 279 48" aria-hidden="true">
+   <g fill="none" stroke="#123e35" strokeWidth="7.55" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M4 29.5H29C29 21.5 24 16 16.8 16C9.6 16 4 21.8 4 30C4 38.3 9.5 44 17.6 44C22.1 44 25.2 42.6 27.4 40.4"/>
+    <circle cx="42" cy="4.6" r="4.6" fill="#123e35" stroke="none"/>
+    <path d="M42 16.5V43.5M55 43.5V16.5M55 28.5C55 21 60 16 67.5 16Q78.5 16 78.5 28V43.5M91.5 4.5V43.5M113.5 16.5L91.5 35M100 28L115 43.5"/>
+    <path d="M130 14C132 7 136.5 4 143 4C150 4 155 8.5 155 15C155 22 149 26.5 143.5 31L129.5 43.5H156" stroke="#d94939"/>
+    <path d="M169 4.5V43.5"/>
+    <circle cx="196" cy="30" r="14"/>
+    <path d="M217.5 16.5L229.8 43.5H230.8L243 16.5"/>
+    <path transform="translate(246 0)" d="M4 29.5H29C29 21.5 24 16 16.8 16C9.6 16 4 21.8 4 30C4 38.3 9.5 44 17.6 44C22.1 44 25.2 42.6 27.4 40.4"/>
+   </g>
+  </svg>
+ </span>
 }
 export function Dialog({title,close,children,wide=false}:{title:string;close:()=>void;children:ReactNode;wide?:boolean}){
  const ref=useRef<HTMLDialogElement>(null)

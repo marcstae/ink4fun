@@ -14,7 +14,7 @@ files={root/name for name in [
     "deploy/ota.mjs","deploy/receive.py","deploy/config.example","deploy/compose.dev.yaml",
 ]}
 for pattern in ("src/**/*.ts","src/**/*.tsx","src/**/*.mjs","src/**/*.css",
-                "public/icon*.png","public/icon.svg","public/otter.webp","public/offline.html","public/sw.js",
+                "public/icon*.png","public/icon.svg","public/favicon.svg","public/otter.webp","public/offline.html","public/sw.js",
                 "pb/pb_hooks/*.js","pb/pb_migrations/*.js"):
     files.update(root.glob(pattern))
 library=json.loads((root/"pb/pb_hooks/profile.json").read_text())["library"]
