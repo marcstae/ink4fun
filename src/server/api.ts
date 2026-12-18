@@ -98,7 +98,9 @@ async function route(req:Request,parts:string[]){
     const visible=(r:Receiver)=>r.power!=='low'&&me.time<=expected(r)+30*60000?r.ack:''
     const sent=visible(recipient),received=visible(d)
     for(const e of me.entries)if(e.kind==='post')e.onDisplay=!!e.shown&&e.id===(e.author===me.me?sent:received)
-    return Response.json({...me,settings})
+    const sharedCalendarSet=!!config().sharedCalendar
+    if(sharedCalendarSet&&!me.calendarSet&&!Object.hasOwn(me.settings,'calendarSource'))settings.calendarSource='shared'
+    return Response.json({...me,settings,sharedCalendarSet})
    }
    const widget=new URL(req.url).searchParams.get('widget')
    const show=(key:Widget)=>widget?widget===key:settings.layout!=='full'&&settings[key]
@@ -126,6 +128,10 @@ async function route(req:Request,parts:string[]){
   if(action==='settings'||action==='display-preview'){
    const q=await json(req)
    const settings=settingsOf(q.settings)
+   if(settings.calendarSource==='shared'){
+    check(q.calendar===undefined)
+    check(!settings.agenda||settings.layout==='full'||config().sharedCalendar,'Der gemeinsame Kalender ist nicht eingerichtet.')
+   }
    const calendar=q.calendar===undefined?undefined:lockCalendar(calendarLink(q.calendar))
    if(action==='display-preview'){
      const current=await rpc<{calendar:string;data:string}>('preview',{session})

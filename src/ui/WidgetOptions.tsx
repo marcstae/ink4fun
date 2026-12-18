@@ -109,7 +109,7 @@ function Votes({s,change,data}:{s:Settings;change:Update;data?:VoteInfo}){
  </>
 }
 
-export function WidgetOptions({kind,s,change,now,stories,calendarSet,link,setLink}:{kind:Widget;s:Settings;change:Update;now:number;stories:Stories;calendarSet:boolean;link?:string;setLink:(value?:string)=>void}){
+export function WidgetOptions({kind,s,change,now,stories,calendarSet,sharedCalendarSet,link,setLink}:{kind:Widget;s:Settings;change:Update;now:number;stories:Stories;calendarSet:boolean;sharedCalendarSet:boolean;link?:string;setLink:(value?:string)=>void}){
  const story=kind==='trip'||kind==='air'||kind==='apod'||kind==='peak'||kind==='news'?stories[kind]:undefined
  return <div className="widget-detail stack small">
   {kind in searches&&kind!=='votes'&&<Lookup settings={s} kind={kind as keyof typeof searches} choose={change}/>}
@@ -135,6 +135,13 @@ export function WidgetOptions({kind,s,change,now,stories,calendarSet,link,setLin
   {kind==='apod'&&<small>Das NASA-Bild mit Originaltitel. Videos, sehr helle Grafiken und extreme Bildformate bleiben im verlinkten Beitrag.</small>}
   {story&&<a target="_blank" rel="noopener noreferrer" href={story.link}>{kind==='trip'?'In Google Maps öffnen':story.title+(['peak','air'].includes(kind)?' auf der Karte':'')}</a>}
   {kind==='agenda'&&<>
+   {(sharedCalendarSet||s.calendarSource==='shared')&&<div className="layouts calendar-source" role="group" aria-label="Kalenderquelle">
+    <button aria-pressed={s.calendarSource==='shared'} disabled={!sharedCalendarSet} onClick={()=>change({calendarSource:'shared'})}>
+     <span aria-hidden="true">💌</span>Unser Kalender
+    </button>
+    <button aria-pressed={s.calendarSource==='personal'} onClick={()=>change({calendarSource:'personal'})}>Eigener Link</button>
+   </div>}
+   {s.calendarSource==='shared'&&!sharedCalendarSet&&<small>Unser Kalender ist nicht mehr eingerichtet. Du kannst einen eigenen Link wählen.</small>}
    <label className="check"><input type="checkbox" checked={s.busy} onChange={e=>change({busy:e.target.checked})}/>Anonyme Anzeige</label>
    <div className={'calendar-example'+(s.busy?' anonymous':'')} role="status" aria-live="polite" aria-atomic="true">
     <small>Beispiel auf dem Display</small>
@@ -142,15 +149,17 @@ export function WidgetOptions({kind,s,change,now,stories,calendarSet,link,setLin
     <b>{s.busy&&<EyeOff aria-hidden="true"/>}{s.busy?'Belegt':'Volleyball'}</b>
    </div>
    <small>{s.busy?'Datum und Uhrzeit bleiben sichtbar. Alle Titel werden durch «Belegt» ersetzt.':'Titel sind sichtbar. Private Termine heissen immer «Belegt».'}</small>
-   <label>Kalenderlink<input type="password" autoComplete="off" spellCheck="false" value={link||''} onChange={e=>setLink(e.target.value.trim()||undefined)} placeholder={calendarSet&&link===undefined?'Link gespeichert':'iCloud oder Google Kalender'}/></label>
-   <details><summary>Wo finde ich den Link?</summary>
-    <p><strong>iCloud auf dem iPhone</strong><br/>Kalender → Kalender → ⓘ neben dem gemeinsamen Kalender. Die Eigentümerin schaltet «Öffentlicher Kalender» ein und wählt «Link teilen» → «Kopieren».</p>
-    <p><strong>Google Kalender am Computer</strong><br/>Einstellungen → gewünschten Kalender wählen → Kalender integrieren → «Privatadresse im iCal-Format» kopieren. Bei öffentlichen Kalendern geht auch die öffentliche iCal-Adresse.</p>
-    <p>Den Link oben einfügen und speichern. Wer ihn kennt, kann alle freigegebenen Termine lesen. Die anonyme Anzeige gilt nur für das Display.</p>
-    <a href="https://support.apple.com/de-ch/guide/iphone/iph7613c4fb/27/ios/27" target="_blank" rel="noreferrer">Anleitung von Apple</a>
-    <a href="https://support.google.com/calendar/answer/37648?hl=de" target="_blank" rel="noreferrer">Anleitung von Google</a>
-   </details>
-   {calendarSet&&<button className="link" onClick={()=>{setLink('');change({agenda:false})}}>Link beim Speichern entfernen</button>}
+   {s.calendarSource==='personal'&&<>
+    <label>Kalenderlink<input type="password" autoComplete="off" spellCheck="false" value={link||''} onChange={e=>setLink(e.target.value.trim()||undefined)} placeholder={calendarSet&&link===undefined?'Link gespeichert':'iCloud oder Google Kalender'}/></label>
+    <details><summary>Wo finde ich den Link?</summary>
+     <p><strong>iCloud auf dem iPhone</strong><br/>Kalender → Kalender → ⓘ neben dem gemeinsamen Kalender. Die Eigentümerin schaltet «Öffentlicher Kalender» ein und wählt «Link teilen» → «Kopieren».</p>
+     <p><strong>Google Kalender am Computer</strong><br/>Einstellungen → gewünschten Kalender wählen → Kalender integrieren → «Privatadresse im iCal-Format» kopieren. Bei öffentlichen Kalendern geht auch die öffentliche iCal-Adresse.</p>
+     <p>Den Link oben einfügen und speichern. Wer ihn kennt, kann alle freigegebenen Termine lesen. Die anonyme Anzeige gilt nur für das Display.</p>
+     <a href="https://support.apple.com/de-ch/guide/iphone/iph7613c4fb/27/ios/27" target="_blank" rel="noreferrer">Anleitung von Apple</a>
+     <a href="https://support.google.com/calendar/answer/37648?hl=de" target="_blank" rel="noreferrer">Anleitung von Google</a>
+    </details>
+    {calendarSet&&<button className="link" onClick={()=>{setLink('');change({agenda:false})}}>Link beim Speichern entfernen</button>}
+   </>}
   </>}
  </div>
 }

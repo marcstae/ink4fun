@@ -6,7 +6,7 @@ import {DatabaseSync} from 'node:sqlite'
 import {setTimeout as delay} from 'node:timers/promises'
 import {handle} from '../src/server/api.ts'
 import {nextCheck} from '../src/server/device.ts'
-import {appOrigin,sha} from '../src/server/security.ts'
+import {appOrigin,config,sha,unlockCalendar} from '../src/server/security.ts'
 import {sender,recipient,defaults} from '../src/lib/model.ts'
 import sharp from 'sharp'
 import {assetPack,assetPath,includedUploads} from '../src/server/render.ts'
@@ -176,6 +176,38 @@ await send('delete',recipient,{id:motif.id,version:1,future:false})
 assert.equal((await send('image/'+copy.id+'?format=pack',recipient)).headers.get('Content-Type'),'application/octet-stream')
 console.log('Terminprivatsphäre, Versionsschutz, Verschieben, Löschen und unabhängige Vorlage OK')
 await send('settings',sender,{settings,calendar:'http://127.0.0.1/private'}, {},400)
+{
+ const shared={...settings,calendarSource:'shared'}
+ const url='https://caldav.icloud.com/published/2/'+'a'.repeat(32)
+ const setup=(input,...args)=>execFileSync(process.execPath,['tools/shared-calendar.mjs',...args],{input,stdio:'pipe'})
+ const stored=()=>JSON.parse(readFileSync(process.env.LOVE_DIR+'/server.json','utf8')).sharedCalendar
+ await send('settings',sender,{settings:{...settings,calendarSource:'other'}},{},400)
+ await send('settings',sender,{settings:shared},{},400)
+ assert.throws(()=>setup('http://127.0.0.1/private'))
+ setup(url)
+ config().sharedCalendar=stored()
+ assert.equal(unlockCalendar(stored()),url)
+ assert.ok(!stored().includes(url))
+ for(const person of [sender,recipient]){
+  const account=await state(person)
+  assert.equal(account.sharedCalendarSet,true)
+  assert.equal(account.settings.calendarSource,person===sender?'personal':'shared')
+  assert.equal(account.settings.layout,'full')
+  assert.ok(!JSON.stringify(account).includes(url)&&!JSON.stringify(account).includes(stored()))
+ }
+ await send('settings',sender,{settings:{...defaults},calendar:url})
+ await send('settings',sender,{settings:shared,calendar:''},{},400)
+ await send('settings',sender,{settings:shared})
+ const saved=await state(sender)
+ assert.equal(saved.settings.calendarSource,'shared')
+ assert.equal(saved.calendarSet,true)
+ assert.equal((await state(recipient)).calendarSet,false)
+ await send('settings',sender,{settings:{...defaults},calendar:''})
+ setup('','--remove')
+ delete config().sharedCalendar
+ assert.equal(stored(),undefined)
+ assert.equal((await state(recipient)).sharedCalendarSet,false)
+}
 await send('settings',sender,{settings})
 assert.equal((await state(recipient)).settings.layout,'full')
 assert.equal((await send('device',sender)).headers.get('x-layout'),'bottom')

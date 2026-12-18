@@ -117,6 +117,8 @@ Beim fünften Widget schaltet sich die automatische Auswahl ein. Vor dem Speiche
 
 Unter **Display → Mit Widgets → Sortieren** kannst du die Reihenfolge durch Ziehen oder mit den Pfeilen ändern. Die Vorschau zeigt dir die aktuelle Auswahl und ruft den Kalender neu ab. **Speichern** wird aktiv, sobald du etwas änderst.
 
+Unter **Display → Mit Widgets → Kalender** kannst du **Unser Kalender** oder **Eigener Link** wählen, wenn ein [gemeinsamer Kalender eingerichtet](docs/aufbau.md#gemeinsamer-kalender) ist. Jedes Display hat seine eigene Auswahl.
+
 Der Kalender liest einen iCloud-Freigabelink oder eine iCal-Adresse von Google Kalender. Tage ohne Termine überspringt er. Mit **Anonyme Anzeige** wird aus «18:30 Kino am See» auf dem Rahmen «18:30 Belegt». Wer den Freigabelink kennt, kann den Kalender weiterhin lesen. Bewahre ihn vertraulich auf.
 
 Tippe auf den Akkustand, um die Schätzung bis zur nächsten Ladewarnung zu sehen. Sie braucht mindestens einen Tag mit messbarem Verbrauch. Neuere Messwerte zählen stärker.

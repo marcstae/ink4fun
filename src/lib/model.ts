@@ -27,13 +27,13 @@ export type Area={avalancheId:string;avalancheRegion:string}
 export type WaterStation={waterId:string;waterStation:string}
 export type Municipality={townId:string;town:string;canton:string}
 export interface Settings extends Place,Station,SnowStation,Resort,Area,WaterStation,Municipality,Record<Widget,boolean> {
- layout:Layout; busy:boolean; order:Widget[]
+ layout:Layout; busy:boolean; calendarSource:'personal'|'shared'; order:Widget[]
  smart:boolean; pinned:Widget[]
  event:string; eventDate:string; symbol:keyof typeof symbols; pet:'otter'|'duck'|'both'
  compare:boolean; detourKm:number; consumption:number; fillLitres:number
  level:'ch'|'canton'|'town'
 }
-export const defaults:Settings={layout:'full',weather:false,news:false,peak:false,departures:false,agenda:false,busy:true,
+export const defaults:Settings={layout:'full',weather:false,news:false,peak:false,departures:false,agenda:false,busy:true,calendarSource:'personal',
  ...profile.defaults,station:'',stationId:'',snow:false,snowId:'',snowStation:'',order:[...widgets],
  countdown:false,event:'',eventDate:'',symbol:'heart',animal:false,pet:'both',apod:false,air:false,trip:false,
  fuel:false,compare:false,votes:false,level:'ch',townId:'',town:'',
@@ -53,7 +53,7 @@ export interface Device {seen:number; power:string; battery:number; firmware:str
 export const liveContact=(d:Pick<Device,'power'|'seen'>,now:number)=>d.power==='live'&&d.seen>0&&now-d.seen<90_000
 export interface Entry {id:string; author:Person; kind:'post'|'motif'; title:string; category:string; due:number; createdAt:number; shown:number; version:number; planned:boolean; onDisplay?:boolean}
 export interface Account {
- me:Person; phase:number; settings:Settings; calendarSet:boolean; device:Device; ready:boolean
+ me:Person; phase:number; settings:Settings; calendarSet:boolean; sharedCalendarSet:boolean; device:Device; ready:boolean
  entries:Entry[]; time:number
 }
 // The index is the permanent asset ID. Group by occasion without renumbering the files.

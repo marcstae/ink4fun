@@ -52,6 +52,7 @@ try{
  assert.ok(await submit.isDisabled())
  await dock()
  const live=await state(page),status=page.locator('.panel-status')
+ live.sharedCalendarSet=true
  await page.route('**/api/state',route=>route.fulfill({json:live}))
  for(const [age,label] of [[89000,'Live auf Akku'],[90000,'Zuletzt live'],[5000,'Live auf Akku']]){
   Object.assign(live.device,{power:'live',seen:live.time-age,expected:live.time+10000,battery:72,runtimeHours:120})
@@ -65,7 +66,6 @@ try{
    await button(dialog,'Schliessen').click()
   }
  }
- await page.unroute('**/api/state')
  console.log('Live-Anzeige während des Bildwechsels, nach Funkstille und nach dem nächsten Kontakt OK')
  await click('Mit Widgets')
  assert.ok(await submit.isEnabled())
@@ -87,10 +87,16 @@ try{
  // A freshly shared calendar can take a moment to publish. Retrying must not save anything.
  await check('Kalender').check()
  const source=page.getByLabel('Kalenderlink',{exact:true})
- await source.fill('webcal://caldav.icloud.com/published/2/just-a-local-test')
+ const draft='webcal://caldav.icloud.com/published/2/just-a-local-test'
+ await source.fill(draft)
+ await click('Unser Kalender')
+ assert.ok(await source.isHidden())
  const previews=[]
  await page.route('**/api/display-preview',route=>{
-  previews.push(route.request().postDataJSON().settings)
+  const payload=route.request().postDataJSON()
+  assert.equal(payload.calendar,undefined)
+  assert.equal(payload.settings.calendarSource,'shared')
+  previews.push(payload.settings)
   const issue=['empty','unavailable'][previews.length-1]
   return route.fulfill({contentType:'image/png',headers:{'X-Widgets':'agenda',...issue?{'X-Calendar':issue}:{}},
    body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIW2P4////fwAJ+wP9KobjigAAAABJRU5ErkJggg==','base64')})
@@ -104,6 +110,9 @@ try{
  assert.deepEqual(previews.map(v=>v.pinned),[['agenda'],['agenda'],['agenda']])
  await button(dialog,'Zurück').click()
  await page.unroute('**/api/display-preview')
+ await click('Eigener Link')
+ assert.equal(await source.inputValue(),draft)
+ await page.unroute('**/api/state')
  assert.equal((await state(page)).calendarSet,false)
  await source.fill('')
  await check('Kalender').uncheck()

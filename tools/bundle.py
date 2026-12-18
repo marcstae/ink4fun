@@ -7,7 +7,7 @@ import tarfile
 root=Path(__file__).resolve().parents[1]
 files={root/name for name in [
     "Dockerfile",".dockerignore","compose.yaml","package.json","package-lock.json",
-    "tools/profile.mjs","pb/pb_hooks/profile.json","pb/pb_hooks/profile.example.json",
+    "tools/profile.mjs","tools/shared-calendar.mjs","pb/pb_hooks/profile.json","pb/pb_hooks/profile.example.json",
     "tsconfig.json","next.config.mjs","pb/Dockerfile","pb/.dockerignore",
     "models/u2netp.onnx","models/LICENSE","models/README.md","public/widget-fonts.txt",
     "output/tiere/cloud.png","output/tiere/sun.png","output/tiere/rain.png","output/tiere/snow.png",

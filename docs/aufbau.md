@@ -34,6 +34,19 @@ docker compose up -d --build --wait
 
 Die App lauscht standardmässig auf `127.0.0.1:3240`. Ein HTTPS-Reverse-Proxy oder Tunnel leitet die konfigurierte Adresse dorthin. PocketBase bleibt im internen Docker-Netz. Beim Umzug von einem lokalen Test in Docker entsteht ein neuer Datenbestand im Volume `data`. Für ein vorhandenes System Datenbank, Profil und zugehörige Schlüssel gemeinsam sichern und wiederherstellen.
 
+### Gemeinsamer Kalender
+
+Ein gemeinsamer iCloud-Leselink oder eine Google-iCal-Adresse kann für beide Konten zur Auswahl stehen. Wer den Link hat, kann die Termine lesen. Führe den folgenden Befehl im Projektordner mit der passenden `.private/server.json` in Bash oder Zsh aus. Füge den Link erst nach dem ersten Befehl ein und drücke die Eingabetaste.
+
+```sh
+read -rs kalender
+printf '%s' "$kalender" | node tools/shared-calendar.mjs
+unset kalender
+docker compose up -d --force-recreate --no-deps web
+```
+
+Die App speichert den Link verschlüsselt in der privaten Serverkonfiguration. Der Schlüssel liegt in derselben Datei. Schütze sie und ihre Backups wie ein Passwort. Die App übermittelt dem Browser nur die Verfügbarkeit der Quelle. Für eine lokale Installation genügt ein Neustart der Web-App. Die Quelle lässt sich mit `node tools/shared-calendar.mjs --remove` und einem erneuten Start entfernen. Eigene Kalenderlinks und die Vollbildauswahl bleiben erhalten.
+
 ## 3. Zwei reTerminal E1002 vorbereiten
 
 Die Firmware ist für das **E1002 mit 7,3 Zoll Spectra 6**, ESP32-S3, 32 MiB Flash und 8 MiB OPI-PSRAM gebaut. Die letzte geprüfte Karte liegt im internen Flash. Eine SD-Karte ist dafür optional.

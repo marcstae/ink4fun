@@ -5,7 +5,7 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {defaults} from '../src/lib/model.ts'
 import {displayFrame} from '../src/server/widgets.ts'
-import {lockCalendar} from '../src/server/security.ts'
+import {config,lockCalendar} from '../src/server/security.ts'
 import {calendarLink,readAgenda} from '../src/server/calendar.ts'
 import {agenda} from '../src/server/agenda.mjs'
 const cal=items=>['BEGIN:VCALENDAR','VERSION:2.0',...items.flatMap(text=>['BEGIN:VEVENT',...text.split('|'),'END:VEVENT']),'END:VCALENDAR'].join('\r\n')
@@ -70,8 +70,8 @@ test('a new calendar refreshes on preview, coalesces reads and retries empty res
  process.env.LOVE_DIR=dir
  writeFileSync(join(dir,'server.json'),JSON.stringify({internal:'0'.repeat(64),calendarKey:'1'.repeat(64)}))
  const encrypted=lockCalendar('https://caldav.icloud.com/published/2/'+'a'.repeat(32))
- let calls=0,feed=cal([])
- t.mock.method(globalThis,'fetch',async()=>{calls++;return new Response(feed,{status:feed?200:503})})
+ let calls=0,feed=cal([]),lastUrl
+ t.mock.method(globalThis,'fetch',async url=>{calls++;lastUrl=url;return new Response(feed,{status:feed?200:503})})
  const read=(sec,preview=false,busy=false)=>displayFrame(undefined,{...defaults,layout:'both',agenda:true,peak:true,busy},encrypted,now+sec*1000,preview)
  assert.equal((await read(0)).calendarIssue,'empty')
  assert.equal((await read(30)).calendarIssue,'empty')
@@ -86,4 +86,17 @@ test('a new calendar refreshes on preview, coalesces reads and retries empty res
  feed=''
  assert.ok((await read(94,true)).visible.includes('agenda'))
  assert.equal((await read(3000,true)).calendarIssue,'unavailable')
+ const url='https://caldav.icloud.com/published/2/'+'b'.repeat(32)
+ const shared={...defaults,agenda:true,calendarSource:'shared'}
+ config().sharedCalendar=lockCalendar(url)
+ feed=data
+ const before=calls
+ await displayFrame(undefined,shared,encrypted,now,true)
+ assert.equal(calls,before)
+ const preview=()=>displayFrame(undefined,{...shared,layout:'both'},encrypted,now,true)
+ assert.deepEqual((await preview()).visible,['agenda'])
+ assert.equal(lastUrl,url)
+ delete config().sharedCalendar
+ assert.equal((await preview()).calendarIssue,'unavailable')
+ assert.equal(calls,before+1)
 })

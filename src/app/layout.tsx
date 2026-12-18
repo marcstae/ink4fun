@@ -10,8 +10,8 @@ export const metadata:Metadata={
  title:'eink2love',description:'Zeichnen und einander Post aufs Display schicken.',
  applicationName:'eink2love',appleWebApp:{capable:true,statusBarStyle:'default',title:'eink2love'},
  icons:{
-  icon:[{url:'/icon-32.png',sizes:'32x32',type:'image/png'},{url:'/favicon.svg',sizes:'any',type:'image/svg+xml'}],
-  apple:{url:'/icon-180.png?v=2',sizes:'180x180',type:'image/png'}
+  icon:[{url:'/icon-32.png?v=3',sizes:'32x32',type:'image/png'},{url:'/favicon.svg?v=3',sizes:'any',type:'image/svg+xml'}],
+  apple:{url:'/icon-180.png?v=3',sizes:'180x180',type:'image/png'}
  },
  robots:{index:false,follow:false}
 }

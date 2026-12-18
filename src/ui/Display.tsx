@@ -195,9 +195,10 @@ export default function Display({account,done}:{account:Account;done:(message:st
  const hidden=active.filter(k=>!visible.includes(k)&&!(k==='agenda'&&calendarIssue))
  const overflow=active.length>widgetLimit
  const pinned=active.filter(k=>s.pinned.includes(k))
- const dirty=link!==undefined||settingsKey(s)!==settingsKey(saved)
+ const shared=s.calendarSource==='shared'
+ const dirty=(!shared&&link!==undefined)||settingsKey(s)!==settingsKey(saved)
  const items=group==='Aktiv'?active:group==='Alle'?s.order:s.order.filter(k=>groups[group].includes(k))
- const summary={weather:s.location,agenda:s.busy?'Anonyme Anzeige':'Mit Termintiteln',news:'Schweiz',departures:s.station||'Haltestelle wählen',peak:'Ab '+s.location,snow:s.snowStation||'Messstation wählen',
+ const summary={weather:s.location,agenda:shared?s.busy?'Unser Kalender · Anonym':'Unser Kalender':s.busy?'Anonyme Anzeige':'Mit Termintiteln',news:'Schweiz',departures:s.station||'Haltestelle wählen',peak:'Ab '+s.location,snow:s.snowStation||'Messstation wählen',
   countdown:s.event||'Ereignis wählen',animal:s.pet==='both'?'Im Wechsel':s.pet==='duck'?'Ente':'Otter',apod:'Astronomie',air:'swisstopo',trip:'Schweiz',
   votes:s.level==='ch'?'Schweiz':s.level==='town'?s.town||'Gemeinde wählen':s.canton,fuel:s.compare?'Mit Fahrtkosten':'Villnachern',
   avalanche:s.avalancheRegion||'Warnregion wählen',ski:s.resort||'Gebiet wählen',water:s.waterStation||'Messstelle wählen'}
@@ -232,10 +233,13 @@ export default function Display({account,done}:{account:Account;done:(message:st
  }
  async function save(sample:boolean,selection?:Widget[]){
   if(busy||!sample&&(!dirty||paused))return
-  const calendar=link?.trim()
+  const calendar=shared?undefined:link?.trim()
   if(s.departures&&!isFull&&!s.stationId)return missing('departures','Bitte eine Haltestelle auswählen.')
   if(s.snow&&!isFull&&!s.snowId)return missing('snow','Bitte eine SLF-Messstation auswählen.')
-  if(s.agenda&&!isFull&&!calendar&&(!account.calendarSet||calendar===''))return missing('agenda','Bitte den Kalenderlink eintragen oder das Widget ausschalten.')
+  if(s.agenda&&!isFull){
+   if(shared&&!account.sharedCalendarSet)return missing('agenda','Der gemeinsame Kalender ist nicht eingerichtet.')
+   if(!shared&&!calendar&&(!account.calendarSet||calendar===''))return missing('agenda','Bitte den Kalenderlink eintragen oder das Widget ausschalten.')
+  }
   if(s.countdown&&!isFull&&(!s.event.trim()||!s.eventDate))return missing('countdown','Bitte ein Ereignis und ein Datum eintragen.')
   if(s.votes&&s.level==='town'&&!s.townId&&!isFull)return missing('votes','Bitte eine Gemeinde auswählen.')
   if(s.water&&!s.waterId&&!isFull)return missing('water','Bitte eine Messstelle auswählen.')
@@ -317,7 +321,7 @@ export default function Display({account,done}:{account:Account;done:(message:st
         <label className="widget-switch"><input id={'toggle-'+key} type="checkbox" aria-label={title} checked={s[key]} onChange={e=>toggle(key,e.target.checked)}/></label>
       </div>
       {expanded&&s[key]&&<WidgetOptions kind={key} s={s} change={change} now={account.time} stories={headlines}
-        calendarSet={account.calendarSet} link={link} setLink={v=>{setLink(v);fail('')}}/>}
+        calendarSet={account.calendarSet} sharedCalendarSet={account.sharedCalendarSet} link={link} setLink={v=>{setLink(v);fail('')}}/>}
      </div>
     })}</div>}
     </>}

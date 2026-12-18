@@ -4,7 +4,7 @@ import {createHash, createHmac, scrypt, timingSafeEqual, randomBytes, createCiph
 import {sender,recipient,isPerson,defaults,widgets,symbols,cantons,widgetLimit,validDay,validFuel,type Person,type Settings,type Widget} from '../lib/model.ts'
 import type {PocketID} from './pocketid.ts'
 type UserConfig={salt:string;password:string;device:string}
-type ServerConfig={internal:string;proofKey:string;calendarKey:string;users:Record<Person,UserConfig>;pocketId?:PocketID}
+type ServerConfig={internal:string;proofKey:string;calendarKey:string;sharedCalendar?:string;users:Record<Person,UserConfig>;pocketId?:PocketID}
 let secrets:ServerConfig|undefined
 export function config(){
  if(!secrets)secrets=JSON.parse(readFileSync(path.join(process.env.LOVE_DIR||'.private','server.json'),'utf8'))
@@ -102,6 +102,7 @@ export function settingsOf(input:unknown):Settings{
   s.order=[...s.order,...widgets.slice(6)]
  }
  check(['full','bottom','both','right'].includes(s.layout))
+ check(s.calendarSource==='personal'||s.calendarSource==='shared')
  check([...widgets.map(k=>s[k]),s.busy,s.smart].every(v=>typeof v==='boolean'))
  check(Number.isFinite(s.latitude)&&Math.abs(s.latitude)<=90&&Number.isFinite(s.longitude)&&Math.abs(s.longitude)<=180)
  check(typeof s.location==='string'&&s.location.length<=60&&!!s.location.trim())

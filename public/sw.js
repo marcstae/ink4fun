@@ -1,6 +1,6 @@
 // Keep private pictures, API responses and the authenticated editor out of the app cache.
-const version='eink2love-v2'
-const publicFiles=['/offline.html','/icon-192.png?v=2','/icon-512.png?v=2','/icon-maskable.png','/otter.webp']
+const version='eink2love-v3'
+const publicFiles=['/offline.html','/icon-192.png?v=3','/icon-512.png?v=3','/icon-maskable.png?v=3','/otter.webp']
 self.addEventListener('install',event=>event.waitUntil(caches.open(version).then(c=>c.addAll(publicFiles))))
 self.addEventListener('activate',event=>event.waitUntil(caches.keys().then(keys=>Promise.all(
  keys.filter(k=>k.startsWith('eink2love-')&&k!==version).map(k=>caches.delete(k))

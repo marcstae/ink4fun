@@ -1,7 +1,7 @@
 import {cached,load,plain} from './feed.ts'
 export {clearCalendars} from './feed.ts'
 import {swissTime,validDay,type Place,type Settings,type SnowStation,type Station} from '../lib/model.ts'
-import {check,sha,unlockCalendar} from './security.ts'
+import {check,config,sha,unlockCalendar} from './security.ts'
 import {calendarLink,readAgenda,type Slot} from './calendar.ts'
 import {swissGrid,astronomy,historical,type DayImage} from './daily.ts'
 import {tripFor} from './trips.ts'
@@ -190,7 +190,10 @@ export async function sources(s:Settings,encrypted:string,now:number,preview=fal
  if(s.votes)jobs.push(votesAt(s,now).then(v=>{fields.votes=v}))
  if(s.water&&s.waterId)jobs.push(waterAt(s.waterId,now).then(v=>{fields.water=v}))
  if(s.avalanche&&s.avalancheId)jobs.push(avalancheAt(s.avalancheId,now).then(v=>{fields.avalanche=v}))
- if(s.agenda&&encrypted)add('agenda',day+':'+sha(encrypted)+s.busy,15,45,async()=>readAgenda(await load(calendarLink(unlockCalendar(encrypted)),2500000),now,s.busy))
+ if(s.agenda){
+  const calendar=s.calendarSource==='shared'?config().sharedCalendar:encrypted
+  if(calendar)add('agenda',day+':'+sha(calendar)+s.busy,15,45,async()=>readAgenda(await load(calendarLink(unlockCalendar(calendar)),2500000),now,s.busy))
+ }
  await Promise.allSettled(jobs)
  if(fields.news&&now-fields.news.date>=3*86400000)delete fields.news
  if(fields.snow&&now-fields.snow.time>3*3600000)delete fields.snow
