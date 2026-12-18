@@ -176,7 +176,13 @@ button.panel-status.attention:hover:enabled{background:#f8dfd3}
 .widget-label>svg{color:var(--muted)}
 .widget-label small{display:block;font-weight:550;margin-top:2px;font-size:.84rem}
 .widget-icon{background:var(--light);color:var(--pine);display:grid;place-items:center;width:35px;height:35px;border-radius:11px;flex:none}
-.widget:not(:has(input:checked)) .widget-icon{background:#f0f2ef;color:#586e65}
+.widget-icon.weather,.widget-icon.animal,.widget-icon.fuel{background:#fff2d5;color:#885811}
+.widget-icon.agenda{background:#fce8e2;color:#b53a2a}
+.widget-icon.news{background:#f4e9ed;color:#8f334d}
+.widget-icon.departures{background:#e9e8f4;color:#534b87}
+.widget-icon.snow{background:#e2f0fb;color:#225d96}
+.widget-icon.apod,.widget-icon.air,.widget-icon.avalanche,.widget-icon.water{background:#e7effb;color:#255b96}
+.widget-icon.countdown,.widget-icon.warnings{background:#fce8e2;color:#ae3929}
 .widget-switch{display:flex;align-items:center;padding:10px 0 10px 8px;cursor:pointer;min-height:52px}
 .widget-switch input[type=checkbox]{appearance:none;width:44px;height:26px;border-radius:20px;background:#c5cec9;padding:3px}
 .widget-switch input:checked{background:var(--pine)}
