@@ -6,7 +6,7 @@ Eine Installation gehört genau zwei Personen. Beide verwenden dieselbe Web-App,
 
 ## 1. Das Paar festlegen
 
-`npm ci` legt beim ersten Aufruf eine lokale Kopie von [profile.example.json](../pb/pb_hooks/profile.example.json) als `pb/pb_hooks/profile.json` an. Der [Schnellstart](../README.md#selbst-ausprobieren) verwendet Mia und Noah. Für eigene Namen bearbeite die Kopie **vor dem ersten `npm run setup` und vor dem Build**.
+`npm ci` legt beim ersten Aufruf eine lokale Kopie von [profile.example.json](../pb/pb_hooks/profile.example.json) als `pb/pb_hooks/profile.json` an. Der [Schnellstart](../README.md#selbst-ausprobieren) verwendet zwei Beispielkonten. Für eigene Namen bearbeite die Kopie **vor dem ersten `npm run setup` und vor dem Build**.
 
 | Feld | Bedeutung |
 | --- | --- |
@@ -50,12 +50,12 @@ Der Build erzeugt beim ersten Mal Schlüssel unter `~/.local/share/eink2love/ota
 
 ### Zuordnung und WLAN
 
-Stecke zuerst nur einen Rahmen an. Bestimme seinen seriellen Anschluss und die WLAN-MAC des ESP32 mit `esptool --port "$PORT" read-mac`. Wiederhole das für den zweiten Rahmen. Lege die Zuordnung als `.private/displays.json` an. Ersetze die beiden Beispieladressen durch zwölf kleingeschriebene Hex-Zeichen ohne Doppelpunkte.
+Stecke zuerst nur einen Rahmen an. Bestimme seinen seriellen Anschluss und die WLAN-MAC des ESP32 mit `esptool --port "$PORT" read-mac`. Wiederhole das für den zweiten Rahmen. Lege die Zuordnung als `.private/displays.json` an. Ersetze die Beispieladressen durch je zwölf kleingeschriebene Hex-Zeichen ohne Doppelpunkte. Verwende für die Namen genau die Werte aus deinem lokalen Profil. Das Beispiel zeigt die Zuordnung für `sender` = `marc` und `recipient` = `alina`.
 
 ```json
 {
-  "020000000001": "noah",
-  "020000000002": "mia"
+  "020000000001": "marc",
+  "020000000002": "alina"
 }
 ```
 
