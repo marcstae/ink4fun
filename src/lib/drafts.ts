@@ -6,13 +6,19 @@ export type Draft={sheet:Sheet;request:string;inserted?:string}
 export const initial=(sheet:Sheet):Draft=>({sheet,request:uid()})
 export const draftKey=(me:Person,phase:number,edit?:string)=>[me,phase,edit||'paper'].join('/')
 let db:Promise<IDBDatabase>|undefined
+async function draftDatabase(){
+ // Reuse the existing store on older installations, including browsers without enumeration.
+ const previous='eink2love'
+ const stores=await indexedDB.databases?.().catch(()=>undefined)
+ return !stores||stores.some(store=>store.name===previous)?previous:'ink4fun'
+}
 function open(){
- if(!db)db=new Promise((resolve,reject)=>{
-  const r=indexedDB.open('eink2love',1)
+ if(!db)db=draftDatabase().then(name=>new Promise<IDBDatabase>((resolve,reject)=>{
+  const r=indexedDB.open(name,1)
   r.onupgradeneeded=()=>r.result.createObjectStore('drafts')
   r.onsuccess=()=>resolve(r.result)
   r.onerror=()=>reject(r.error)
- })
+ }))
  return db
 }
 export async function loadDraft(key:string):Promise<Draft|undefined>{

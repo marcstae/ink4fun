@@ -1,14 +1,14 @@
-# eink2love
+# ink4fun
 
 **Zwei E-Ink-Displays, eins bei Alina und eins bei Marc.** Alina zeichnet auf dem Handy und tippt auf **Senden**. Auf Marcs Rahmen erscheint der Otter. Marc antwortet mit den Pinguinen. Sie bleiben auf Alinas Display, bis die nächste Karte kommt.
 
-![Oben schickt Alina den Otter mit «Schlitteln am Samstag?» von ihrem Handy an Marcs E-Ink-Display. Unten schickt Marc «Abgmacht!» mit zwei Pinguinen von seinem Handy an Alinas Display.](docs/bilder/eink2love.webp)
+![Oben schickt Alina den Otter mit «Schlitteln am Samstag?» von ihrem Handy an Marcs E-Ink-Display. Unten schickt Marc «Abgmacht!» mit zwei Pinguinen von seinem Handy an Alinas Display.](docs/bilder/ink4fun.webp)
 
 [Geschenk](#die-erste-karte) · [Sticker](#unsere-sticker) · [Post](#post-für-später) · [Widgets](#was-neben-die-karte-passt) · [Akku und WLAN](#wenn-der-akku-knapp-wird) · [Ausprobieren](#selbst-ausprobieren)
 
 ## Die erste Karte
 
-Ich habe eink2love als Weihnachtsgeschenk für Alina gebaut. Beim Auspacken liegen zwei Rahmen vor uns. Auf Alinas Display treiben zwei Otter im Wasser. Mein Display ist noch weiss.
+Ich habe ink4fun als Weihnachtsgeschenk für Alina gebaut. Beim Auspacken liegen zwei Rahmen vor uns. Auf Alinas Display treiben zwei Otter im Wasser. Mein Display ist noch weiss.
 
 Alina scannt den QR-Code. Die App zoomt auf die Lücke über den Pfoten. Dort zeichnet sie ein Herz und tippt auf **An Marc senden**. Auf meinem Display erscheinen die beiden Otter mit Alinas Herz. Ich zeichne am Handy einen Stern dazu und schicke das Bild zurück.
 
@@ -148,7 +148,7 @@ Auf Handy, Tablet und Computer läuft dieselbe [Web-App](src/ui/Editor.tsx). Auf
 
 [EPD Optimize](https://github.com/paperlesspaper/epdoptimize) setzt die Farbtöne aus Punkten in Schwarz, Weiss, Rot, Gelb, Grün und Blau zusammen. Die App rechnet jede Karte in drei Grössen um. So kann der [Server](src/server/widgets.ts) Platz für Widgets schaffen, ohne das Punktraster nachträglich zu verkleinern.
 
-Die [Firmware](firmware/eink2love) des Seeed Studio reTerminal E1002 holt das fertige Bild über HTTPS. Auf das 7,3-Zoll-Panel mit Spectra 6 passen **800 × 480 Pixel**. Zwei Pixel teilen sich ein Byte. Das ergibt 192 000 Byte pro Bild.
+Die [Firmware](firmware/ink4fun) des Seeed Studio reTerminal E1002 holt das fertige Bild über HTTPS. Auf das 7,3-Zoll-Panel mit Spectra 6 passen **800 × 480 Pixel**. Zwei Pixel teilen sich ein Byte. Das ergibt 192 000 Byte pro Bild.
 
 ## Selbst ausprobieren
 
@@ -170,4 +170,4 @@ npm run local
 
 Die Screenshots stammen aus WebKit mit Testkonten für Alina und Marc. Der Stickerbogen zeigt unsere Sammlung. Die öffentliche Demo enthält zwei Beispielkonten und [28 Otter- und Entensticker](output/starter).
 
-Die Displaybilder zeigen die gerenderten Bilddaten. Die Warnhinweise erzeugt der [Code der Firmware](firmware/eink2love/notice.h). Auf E-Paper hängt die Farbwiedergabe vom Licht ab. Luftbild von Locarno aus SWISSIMAGE HIST 1946, © [swisstopo](https://map.geo.admin.ch/).
+Die Displaybilder zeigen die gerenderten Bilddaten. Die Warnhinweise erzeugt der [Code der Firmware](firmware/ink4fun/notice.h). Auf E-Paper hängt die Farbwiedergabe vom Licht ab. Luftbild von Locarno aus SWISSIMAGE HIST 1946, © [swisstopo](https://map.geo.admin.ch/).

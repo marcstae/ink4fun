@@ -1,4 +1,4 @@
-name: eink2love
+name: ink4fun
 x-restricted: &restricted
   restart: unless-stopped
   read_only: true
@@ -24,6 +24,7 @@ services:
       db: {condition: service_healthy}
     environment:
       LOVE_ORIGIN: "${LOVE_ORIGIN:-http://127.0.0.1:3240}"
+      LOVE_PREVIOUS_ORIGIN: "${LOVE_PREVIOUS_ORIGIN:-}"
       PB_ORIGIN: http://db:8090
     volumes:
       - ./.private/server.json:/run/love/server.json:ro

@@ -12,7 +12,7 @@ if not 65 <= count <= 4096:
 raw = sys.stdin.buffer.read(count)
 meta = json.loads(raw[64:])
 version = meta["version"]
-if (meta["project"] != "eink2love" or meta["board"] != "reterminal-e1002"
+if (meta["project"] != "ink4fun" or meta["board"] != "reterminal-e1002"
         or type(version) is not int or not 0 < version < 2**32
         or meta["file"] != f"fw-{version}.enc" or not 0 < meta["size"] <= 0x480000):
     sys.exit("Ungültiges Paket")

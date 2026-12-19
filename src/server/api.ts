@@ -199,7 +199,7 @@ export async function handle(req:Request,parts:string[]){
   return response
  }catch(error){
   const known=error instanceof Problem
-  if(!known)console.error('eink2love request failed',error instanceof Error?error.name:'error')
+  if(!known)console.error('ink4fun request failed',error instanceof Error?error.name:'error')
   return Response.json({error:known?error.message:'Vorübergehend nicht erreichbar. Bitte erneut versuchen.'},{status:known?error.status:503,headers:{'Cache-Control':'no-store'}})
  }
 }

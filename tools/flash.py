@@ -22,10 +22,10 @@ def flash(mode,port,mac):
     if mode=="restore":
         files=["0x0",backup]
     else:
-        image=fw/"eink2love.ino.bin"
+        image=fw/"ink4fun.ino.bin"
         subprocess.run([sys.executable,root/"tools/ota_tool.py","verify","--dir",root/".build/release","--bin",image],check=True)
         if not (0<image.stat().st_size<=0x480000):raise ValueError("Ungültige Firmwaregrösse")
-        files=["0x0",fw/"eink2love.ino.bootloader.bin","0x8000",fw/"eink2love.ino.partitions.bin",
+        files=["0x0",fw/"ink4fun.ino.bootloader.bin","0x8000",fw/"ink4fun.ino.partitions.bin",
                "0xe000",Path.home()/"Library/Arduino15/packages/esp32/hardware/esp32/4.0.0/tools/partitions/boot_app0.bin",
                "0x10000",image]
     for image in files[1::2]:

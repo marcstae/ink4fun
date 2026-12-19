@@ -8,7 +8,7 @@ import sys
 import tempfile
 
 ESP = os.environ.get("ESPTOOL", str(Path.home() / "Library/Arduino15/packages/esp32/tools/esptool_py/5.3.1/esptool"))
-STORE = Path.home() / ".local/share/eink2love"
+STORE = Path.home() / ".local/share/ink4fun"
 SIZE = 32 << 20
 
 def probe(port, mac, command, *args, baud=115200, retries=3):

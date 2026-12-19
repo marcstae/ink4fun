@@ -9,9 +9,9 @@ export function IconButton({label,children,...props}:ButtonHTMLAttributes<HTMLBu
  return <button type="button" aria-label={label} title={label} {...props} className={'icon '+(props.className||'')}>{children}</button>
 }
 export function Logo(){
- return <span className="brand" role="img" aria-label="eink2love">
+ return <span className="brand" role="img" aria-label="ink4fun">
   <img alt="" width="34" height="34" src="/icon.svg?v=3"/>
-  <span>eink2love</span>
+  <span>ink4fun</span>
  </span>
 }
 export function Dialog({title,close,children,wide=false}:{title:string;close:()=>void;children:ReactNode;wide?:boolean}){

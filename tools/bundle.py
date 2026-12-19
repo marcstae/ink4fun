@@ -1,4 +1,4 @@
-"""Source package for the docker-data/eink2love directory on dev. Never include live state."""
+"""Source package for the docker-data/ink4fun directory on dev. Never include live state."""
 import hashlib
 import json
 from pathlib import Path
@@ -25,7 +25,7 @@ if sorted(int(f.name[:2]) for f in stickers)!=list(range(1,29)):
 files.update(stickers)
 if any(not f.is_file() or f.resolve()!=f or f.stat().st_nlink!=1 for f in files):
     raise SystemExit("Fehlende Datei oder verknüpfter Pfad im Paket")
-out=root/".build/eink2love.tar.gz"
+out=root/".build/ink4fun.tar.gz"
 out.parent.mkdir(exist_ok=True)
 with tarfile.open(out,"w:gz") as bundle:
     for f in sorted(files):

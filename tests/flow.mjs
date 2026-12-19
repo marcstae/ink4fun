@@ -27,6 +27,13 @@ try{
  assert.doesNotMatch(info,/Home-Bildschirm|nächste Mal/)
  await button(a,'Fertig').click()
  await snap(a,'gift-01')
+ // An installed copy must keep using its original drafts after the rename.
+ await a.evaluate(()=>new Promise((resolve,reject)=>{
+  const request=indexedDB.open('eink2love',1)
+  request.onupgradeneeded=()=>request.result.createObjectStore('drafts')
+  request.onsuccess=()=>{request.result.close();resolve()}
+  request.onerror=()=>reject(request.error)
+ }))
  await button(a,'Herz zeichnen').click()
  await a.locator('.paper').waitFor()
  await a.locator('.paper-loading').waitFor({state:'hidden'})
@@ -59,6 +66,7 @@ try{
  await a.setViewportSize({width:402,height:640})
  await button(a,'Herz zeichnen').click()
  await eventually(()=>button(a,sendFirst).isEnabled())
+ assert.deepEqual(await a.evaluate(async()=>(await indexedDB.databases()).map(d=>d.name)),['eink2love'])
  await button(a,'Ganzes Bild').waitFor()
  await eventually(async()=>await a.locator('.paper').evaluate(el=>el.clientWidth>el.parentElement.clientWidth*1.4))
  await a.setViewportSize({width:390,height:844})

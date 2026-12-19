@@ -1,6 +1,6 @@
 export async function bytes(url:string,limit=600000){
  const res=await fetch(url,{redirect:'error',cache:'no-store',signal:AbortSignal.timeout(5000),
-   headers:{'User-Agent':'eink2love/1.0 (personal e-paper display)'}})
+   headers:{'User-Agent':'ink4fun/1.0 (personal e-paper display)'}})
  if(!res.ok||!res.body)throw new Error('Quelle nicht verfügbar')
  const chunks=[];let size=0
  const reader=res.body.getReader()

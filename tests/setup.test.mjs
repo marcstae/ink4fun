@@ -34,7 +34,7 @@ test('Only the invitation recipient can open the online credentials',t=>{
  for(const name of ['access.enc','server.json','internal'])assert.equal(statSync(path(name)).mode&0o777,0o600)
  const local=mkdtempSync(path('local-'))
  writeFileSync(join(local,'access.json'),JSON.stringify(credentials),{mode:0o600})
- const site='https://eink2love.example.org'
+ const site='https://ink4fun.example.org'
  execFileSync(process.execPath,['tools/invitations.mjs'],{env:{...process.env,LOVE_DIR:local,LOVE_ORIGIN:site}})
  for(const person of [recipient,sender]){
   const name=nameOf(person)

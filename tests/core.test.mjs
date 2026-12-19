@@ -5,13 +5,34 @@ import {codes,ink,block,valid,applyInk,plot,unpack,widths,packSize} from '../src
 import {dither} from '../src/lib/dither.ts'
 import {assetPath,place,preview,greeting,paint} from '../src/server/render.ts'
 import {widgetMarkup} from '../src/server/widgets.ts'
-import {settingsOf} from '../src/server/security.ts'
+import {settingsOf,verifyOrigin} from '../src/server/security.ts'
 import {newsFrom,weatherFrom} from '../src/server/sources.ts'
 import {sizeOf,fitView,framePose,heartView} from '../src/lib/drawing.ts'
 import {nextCheck} from '../src/server/device.ts'
 import {existsSync} from 'node:fs'
 import QRCode from 'qrcode'
 import {line,width} from '../src/server/typeset.ts'
+
+test('a migrated PWA accepts only matching origin and host on either configured site',t=>{
+ const saved={LOVE_ORIGIN:process.env.LOVE_ORIGIN,LOVE_PREVIOUS_ORIGIN:process.env.LOVE_PREVIOUS_ORIGIN}
+ t.after(()=>{for(const [k,v] of Object.entries(saved))if(v===undefined)delete process.env[k];else process.env[k]=v})
+ const primary='ink4fun.example.org',previous='old.example.org'
+ process.env.LOVE_ORIGIN='https://'+primary
+ process.env.LOVE_PREVIOUS_ORIGIN='https://'+previous
+ const post=(host,from=host,site='same-origin')=>verifyOrigin(new Request('https://'+host+'/api/settings',{
+  method:'POST',headers:{host,origin:'https://'+from,'sec-fetch-site':site}
+ }))
+ for(const name of [primary,previous]){
+  post(name)
+  assert.throws(()=>post(name,name,'cross-site'))
+  assert.throws(()=>post(name,'other.example.org'))
+ }
+ assert.throws(()=>post(primary,previous))
+ assert.throws(()=>post(previous,primary))
+ assert.throws(()=>post('other.example.org'))
+ delete process.env.LOVE_PREVIOUS_ORIGIN
+ assert.throws(()=>post(previous))
+})
 
 test('Swiss wall time omits the spring hour and explicitly represents both autumn times',()=>{
  assert.deepEqual(resolveLocal('2027-03-28T02:15'),[])
@@ -82,7 +103,7 @@ test('EPD Optimize preserves white margins, greeting and 28 template paths',asyn
  assert.equal(stickerCatalog.length,28)
  for(const item of stickerCatalog)assert.ok(existsSync(assetPath(item.id)))
  assert.throws(()=>assetPath('../server.json'))
- const url='https://eink2love.example.org/'
+ const url='https://ink4fun.example.org/'
  const packed=await greeting(url)
  assert.ok(valid(packed,192000))
  const qr=QRCode.create(url,{errorCorrectionLevel:'M'}).modules

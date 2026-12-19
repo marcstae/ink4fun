@@ -16,7 +16,7 @@ export async function exportPng(sheet:Sheet,img?:HTMLImageElement){
   drawText(ctx,sheet.texts)
   const blob=await new Promise<Blob|null>(resolve=>canvas.toBlob(resolve,'image/png'))
   if(!blob?.size)throw new Error('Die PNG-Datei konnte nicht erstellt werden.')
-  return new File([blob],'eink2love.png',{type:'image/png'})
+  return new File([blob],'ink4fun.png',{type:'image/png'})
  }finally{canvas.width=layer.width=0}
 }
 

@@ -38,8 +38,11 @@ export function deviceUser(req:Request):Person{
  throw new Problem(401,'Ungültiger Geräteschlüssel.')
 }
 export function verifyOrigin(req:Request){
- const origin=req.headers.get('origin')
- const valid=origin===appOrigin()||appOrigin()==='http://127.0.0.1:3240'&&origin==='http://localhost:3240'
+ const origin=req.headers.get('origin'),primary=appOrigin(),previous=process.env.LOVE_PREVIOUS_ORIGIN
+ // Installed apps retain their original host. Neither host may post to the other one.
+ const valid=previous
+  ? (origin===primary||origin===previous)&&origin==='https://'+req.headers.get('host')
+  : origin===primary||primary==='http://127.0.0.1:3240'&&origin==='http://localhost:3240'
  if(!valid||req.headers.get('sec-fetch-site')==='cross-site')throw new Problem(403,'Bitte die App direkt öffnen.')
 }
 export async function rpc<T=unknown>(action:string,body:Record<string,unknown>):Promise<T>{

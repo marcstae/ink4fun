@@ -107,7 +107,7 @@ static bool parseManifest(const Buf& b, Manifest& m) {
   }
   JsonDocument doc;
   if (deserializeJson(doc, (const char*)b.data + 64, b.len - 64)) return false;
-  if (strcmp(doc["project"] | "", "eink2love") != 0 || strcmp(doc["board"] | "", OTA_BOARD) != 0 || strcmp(doc["layout"] | "", "s3-32-2x480000-v1") != 0) {
+  if (strcmp(doc["project"] | "", "ink4fun") != 0 || strcmp(doc["board"] | "", OTA_BOARD) != 0 || strcmp(doc["layout"] | "", "s3-32-2x480000-v1") != 0) {
     LOG("ota: release is for another device\n");
     return false;
   }

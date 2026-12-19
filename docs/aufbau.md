@@ -34,6 +34,13 @@ docker compose up -d --build --wait
 
 Die App lauscht standardmässig auf `127.0.0.1:3240`. Ein HTTPS-Reverse-Proxy oder Tunnel leitet die konfigurierte Adresse dorthin. PocketBase bleibt im internen Docker-Netz. Beim Umzug von einem lokalen Test in Docker entsteht ein neuer Datenbestand im Volume `data`. Für ein vorhandenes System Datenbank, Profil und zugehörige Schlüssel gemeinsam sichern und wiederherstellen.
 
+### Eine bestehende Installation umbenennen
+
+1. Sichere zuerst die Datenbank, das Profil und die privaten Dateien. Ein neuer Compose-Projektname legt ein leeres Volume an. Behalte den bisherigen Projektnamen mit `docker compose -p <bisheriger-name>` bei oder übertrage das Volume bei gestoppten Diensten. Prüfe vor der Freigabe die Konten und die Post.
+2. Richte die neue HTTPS-Adresse als `LOVE_ORIGIN` ein. Falls du die Domain wechselst, leite auch die bisherige Adresse zur selben App und setze `LOVE_PREVIOUS_ORIGIN` auf diese Adresse. Der Proxy muss den jeweiligen Host beibehalten. So funktionieren alte QR-Codes und installierte Web-Apps weiter. Lokale Entwürfe bleiben an die Adresse gebunden, unter der sie entstanden sind.
+3. Übernimm den bisherigen Schlüsselordner vollständig nach `~/.local/share/ink4fun/ota/`. Für den Wechsel der Display-Adresse setze beide Variablen auch beim Aufruf von `tools/build.sh`. Die Firmware ersetzt ausschliesslich die angegebene alte Adresse und speichert die neue nach erfolgreichem Kontakt.
+4. Ältere Geräte erwarten ein Paket mit der ursprünglichen Projektkennung. Signiere für sie denselben neuen Firmware-Build zusätzlich mit dem bisherigen Release-Werkzeug. Lege dieses Paket samt eigenem Manifest in `releases/legacy/` ab und schütze auch den bisherigen OTA-Pfad mit Cloudflare Access. Halte den Übergang bereit, bis beide Geräte die neue Version gemeldet haben.
+
 ### Gemeinsamer Kalender
 
 Ein gemeinsamer iCloud-Leselink oder eine Google-iCal-Adresse kann für beide Konten zur Auswahl stehen. Wer den Link hat, kann die Termine lesen. Führe den folgenden Befehl im Projektordner mit der passenden `.private/server.json` in Bash oder Zsh aus. Füge den Link erst nach dem ersten Befehl ein und drücke die Eingabetaste.
@@ -59,7 +66,7 @@ python3 -m venv .venv
 ./tools/build.sh
 ```
 
-Der Build erzeugt beim ersten Mal Schlüssel unter `~/.local/share/eink2love/ota/`. Sichere diesen Ordner vertraulich. Ein anderer Schlüsselsatz erfordert eine Neueinrichtung der Geräte über USB.
+Der Build erzeugt beim ersten Mal Schlüssel unter `~/.local/share/ink4fun/ota/`. Sichere diesen Ordner vertraulich. Ein anderer Schlüsselsatz erfordert eine Neueinrichtung der Geräte über USB.
 
 ### Zuordnung und WLAN
 
@@ -76,7 +83,7 @@ In der von `setup` angelegten `.private/devices.json` stehen die App-Adresse und
 
 ```json
 {
-  "host": "https://eink2love.example.org",
+  "host": "https://ink4fun.example.org",
   "wifi": [
     { "ssid": "Netz 1", "pass": "<WLAN-Passwort 1>" },
     { "ssid": "Netz 2", "pass": "<WLAN-Passwort 2>" }
@@ -101,7 +108,7 @@ Nach der Einrichtung den ersten Bildwechsel abwarten. Ein Rahmen zeigt den QR-Co
 
 Die normale Kartenübertragung funktioniert ohne Update-Dienst. Für OTA braucht es den eigenen Hostnamen im Profil, eine eigene Cloudflare-Access-Anwendung und je Gerät ein Service-Token. In der Serverkonfiguration stehen `CF_TEAM` und `CF_AUD`. In `.private/devices.json` erhält jedes Konto neben `host` und `wifi` einen eigenen Eintrag mit `client` und `secret`. Diese Werte gelangen beim Konfigurieren per USB aufs Gerät.
 
-Der [OTA-Dienst](../deploy/ota.mjs) läuft im Compose-Profil `ota` auf Port 8188. Verbinde deinen Tunnel gezielt mit diesem Dienst für den Pfad `/eink2love/`. Das [Beispiel für eine Docker-Bridge](../deploy/compose.dev.yaml) setzt eine passende lokale Netzwerkumgebung voraus. Prüfe die Bindung vor dem Einsatz. Der Dienst prüft die Access-Identität und liefert nur das Manifest und verschlüsselte Firmwaredateien.
+Der [OTA-Dienst](../deploy/ota.mjs) läuft im Compose-Profil `ota` auf Port 8188. Verbinde deinen Tunnel gezielt mit diesem Dienst für den Pfad `/ink4fun/`. Das [Beispiel für eine Docker-Bridge](../deploy/compose.dev.yaml) setzt eine passende lokale Netzwerkumgebung voraus. Prüfe die Bindung vor dem Einsatz. Der Dienst prüft die Access-Identität und liefert nur das Manifest und verschlüsselte Firmwaredateien.
 
 Das [Release-Werkzeug](../tools/ota_tool.py) prüft das signierte Paket gegen den lokalen Build und legt es im Ordner `releases/` ab.
 
@@ -133,6 +140,6 @@ Die [Browsertests](../tests/run.mjs) verwenden temporäre Datenbanken, zwei Brow
 | Farbe und Schrift | [Dithering](../src/lib/dither.ts), [Bildformat](../src/lib/panel.ts), [Pixelschriften](../src/server/typeset.ts) |
 | Widgets | [Auswahl](../src/lib/visibility.ts), [Datenquellen](../src/server/sources.ts), [Platzierung](../src/server/widgets.ts) |
 | Versand | [API](../src/server/api.ts), [PocketBase-Transaktionen](../pb/pb_hooks/post.js), [Geräteabruf](../src/server/device.ts) |
-| Display | [Firmware](../firmware/eink2love/eink2love.ino), [Ruhezeiten](../firmware/eink2love/schedule.h), [Warnungen](../firmware/eink2love/notice.h) |
+| Display | [Firmware](../firmware/ink4fun/ink4fun.ino), [Ruhezeiten](../firmware/ink4fun/schedule.h), [Warnungen](../firmware/ink4fun/notice.h) |
 
 Die [Tagesillustrationen](../output/tiere/README.md) bilden die Grundlage des öffentlichen Stickerkatalogs. Hinweise zu den mitgelieferten [Schriften](../public/widget-fonts.txt) und zum [Modell für freigestellte Fotos](../models/README.md) liegen bei den jeweiligen Dateien.

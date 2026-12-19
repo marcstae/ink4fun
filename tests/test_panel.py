@@ -6,7 +6,7 @@ import unittest
 
 class PanelTest(unittest.TestCase):
     def test_swiss_nights_alerts_and_reserve(self):
-        root=Path(__file__).resolve().parents[1]/'firmware/eink2love'
+        root=Path(__file__).resolve().parents[1]/'firmware/ink4fun'
         code=r'''
 #include <schedule.h>
 #include <initializer_list>
@@ -61,7 +61,7 @@ int main(){
             run([exe],check=True)
 
     def test_changes_and_busy(self):
-        source=(Path(__file__).resolve().parents[1]/'firmware/eink2love/panel.h').read_text()
+        source=(Path(__file__).resolve().parents[1]/'firmware/ink4fun/panel.h').read_text()
         timing=source[source.index('constexpr size_t FRAME'):source.index('static String sha')]
         draw=source[source.index('static bool drawFrame'):source.index('// Write the inactive')]
         code=r'''

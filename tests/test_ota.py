@@ -16,6 +16,21 @@ class PackageTest(unittest.TestCase):
         p=subprocess.run(self.exe+list(args),cwd=self.path,env=self.env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True)
         self.assertEqual(p.returncode==0,ok,p.stdout[:220])
         return p.stdout
+    def test_host_change_is_explicit_and_limited_to_https(self):
+        header=self.path/"ota_build.h"
+        args=("header","--version","42","--out",header)
+        self.env.update(LOVE_PREVIOUS_ORIGIN="",LOVE_ORIGIN="https://ink4fun.example.org")
+        self.invoke(*args)
+        self.assertNotIn("PREVIOUS_APP_ORIGIN",header.read_text())
+        for old in ("http://old.example.org","https://old.example.org/path",self.env["LOVE_ORIGIN"]):
+            self.env["LOVE_PREVIOUS_ORIGIN"]=old
+            self.invoke(*args,ok=False)
+        self.env["LOVE_PREVIOUS_ORIGIN"]="https://old.example.org"
+        self.invoke(*args)
+        self.assertIn('#define PREVIOUS_APP_ORIGIN "https://old.example.org"',header.read_text())
+        self.assertIn('#define NEW_APP_ORIGIN "https://ink4fun.example.org"',header.read_text())
+        self.assertIn('/ink4fun/"',header.read_text())
+
     def test_signed_encrypted_release(self):
         self.invoke("header","--version","42","--out",self.path/"ota_build.h")
         app=self.path/"app.bin"

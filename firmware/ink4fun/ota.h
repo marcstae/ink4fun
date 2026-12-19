@@ -11,7 +11,7 @@
 #define FW_GIT ""
 #define E2L_SENDER "noah"
 #define E2L_RECIPIENT "mia"
-#define E2L_OTA_BASE "https://ota.example.org/eink2love/"
+#define E2L_OTA_BASE "https://ota.example.org/ink4fun/"
 #endif
 
 enum OtaResult {

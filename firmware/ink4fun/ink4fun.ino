@@ -191,8 +191,12 @@ static bool synchronize(){
 static bool startRequest(NetworkClientSecure& tls,HTTPClient& http){
  tls.useBuiltinCACertBundle();tls.setHandshakeTimeout(10);
  http.setFollowRedirects(HTTPC_DISABLE_FOLLOW_REDIRECTS);
- http.setTimeout(12000);http.setAcceptEncoding("identity");http.setUserAgent("eink2love/1");
- if(!http.begin(tls,config["host"].as<String>()+"/api/device"))return false;
+ http.setTimeout(12000);http.setAcceptEncoding("identity");http.setUserAgent("ink4fun/1");
+ String host=config["host"].as<String>();
+#ifdef PREVIOUS_APP_ORIGIN
+ if(host==PREVIOUS_APP_ORIGIN)host=NEW_APP_ORIGIN;
+#endif
+ if(!http.begin(tls,host+"/api/device"))return false;
  http.addHeader("Authorization","Bearer "+config["key"].as<String>());
  return true;
 }
@@ -245,6 +249,15 @@ static bool poll(int& status,bool low){
  if(otaPendingVerify()&&storageReady&&visibleHash()==hash){
    otaConfirm();lastOta=time(nullptr);
  }
+#ifdef PREVIOUS_APP_ORIGIN
+ // Keep the stored address available to rollback firmware until the new server has answered.
+ if(!otaPendingVerify()&&config["host"]==PREVIOUS_APP_ORIGIN){
+   config["host"]=NEW_APP_ORIGIN;
+   String data;
+   if(validConfig(config)&&serializeJson(config,data)==measureJson(config)&&data.length()<=3600)
+     prefs.putString("cfg",data);
+ }
+#endif
  if(!gift&&storageReady&&!before(serialUntil)&&!waitSeconds()&&!otaPendingVerify()&&
     updateDue(time(nullptr),lastOta,nap)&&updatePower(powerSource,percent,time(nullptr))){
    runUpdate(false);

@@ -1,4 +1,6 @@
 # For a private deployment. No trailing slash. Access team name without .cloudflareaccess.com.
-LOVE_ORIGIN=https://eink2love.example.org
+LOVE_ORIGIN=https://ink4fun.example.org
+# Optional during a hostname change. Keep each installed PWA on its own HTTPS origin.
+LOVE_PREVIOUS_ORIGIN=
 CF_TEAM=
 CF_AUD=

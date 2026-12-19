@@ -14,7 +14,7 @@ export function origin({team,audience,directory,keys}){
   res.setHeader('Cache-Control','private, no-store, no-transform')
   res.setHeader('X-Content-Type-Options','nosniff')
   const stop=code=>{res.writeHead(code);res.end()}
-  const file=req.url?.match(/^\/eink2love\/(manifest\.bin|fw-[0-9]{1,10}\.enc)$/)?.[1]
+  const [,project,file]=req.url?.match(/^\/(ink4fun|eink2love)\/(manifest\.bin|fw-[0-9]{1,10}\.enc)$/)||[]
   if(!file||!['GET','HEAD'].includes(req.method)||req.headers.host!==profile.otaHost)return stop(404)
   const token=req.headers['cf-access-jwt-assertion']
   if(typeof token!=='string'||token.length>8192)return stop(403)
@@ -22,7 +22,8 @@ export function origin({team,audience,directory,keys}){
    await jwtVerify(token,jwks,{algorithms:['RS256'],issuer,audience,requiredClaims:['exp','iat','aud','iss']})
   }catch{return stop(403)}
   try{
-   const data=await readFile(path.join(directory,file))
+   // Old boards only accept a manifest signed for their original project.
+   const data=await readFile(path.join(directory,project==='ink4fun'?'':'legacy',file))
    if(!data.length||data.length>(file==='manifest.bin'?4096:0x480000+16))return stop(404)
    res.writeHead(200,{'Content-Type':'application/octet-stream','Content-Length':data.length})
    res.end(req.method==='HEAD'?undefined:data)
