@@ -242,6 +242,22 @@ try{
  assert.equal(await button(page,'Reise').getAttribute('aria-pressed'),'true')
  assert.ok(await auto.isChecked())
  await capture('countdown','desktop-widgets')
+ // Another browser pins a widget. An idle tab follows, a local draft must not overwrite a newer choice.
+ const elsewhere=async pinned=>{
+  const r=await page.request.post(origin+'/api/settings',{headers:{origin},data:{settings:{...s,pinned}}})
+  assert.ok(r.ok())
+  await page.evaluate(()=>window.dispatchEvent(new Event('online')))
+ }
+ await elsewhere(['countdown','trip','ski'])
+ await page.locator('.pin-summary').getByText(/Skigebiet/).waitFor()
+ assert.ok(await submit.isDisabled())
+ await page.locator('.pin-summary').click()
+ await fixed('Skigebiet').uncheck()
+ await button(dialog,'Übernehmen').click()
+ await elsewhere(['trip','ski'])
+ await save()
+ await page.getByRole('alert').filter({hasText:'auf einem anderen Gerät geändert'}).waitFor()
+ assert.deepEqual((await state(page)).settings.pinned,['trip','ski'])
  assert.deepEqual(page.errors,[])
  console.log(engine,'· JPEG XL im Worker, Countdown, Ausflug, Tageswechsel, Verbrauch, Ort, Berggebiet, Gewässer und Warnregion OK')
 }catch(error){

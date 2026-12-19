@@ -99,6 +99,12 @@ function handle(app,q,now){
    return ok({calendar:self.getString('calendar'),data:card?payload(card):''})
  }
  if(command==='settings'){
+   if(q.previousPins){
+     const saved=JSON.parse(self.getString('settings')||'{}')
+     const pins=(saved.pinned||(saved.agenda?['agenda']:[])).filter(k=>saved[k])
+     if(pins.length!==q.previousPins.length||pins.some(k=>!q.previousPins.includes(k)))
+       return fail(409,'Die angehefteten Widgets wurden auf einem anderen Gerät geändert. Öffne «Display» erneut.')
+   }
    if(typeof q.calendar==='string')self.set('calendar',q.calendar)
    self.set('settings',JSON.stringify(q.settings))
    app.save(self);return ok()

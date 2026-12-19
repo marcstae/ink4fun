@@ -207,7 +207,15 @@ await send('settings',sender,{settings,calendar:'http://127.0.0.1/private'}, {},
  globalThis.fetch=(resource,opts)=>String(resource)===url||String(resource).startsWith('https://snow.myswitzerland.com/')?
   Promise.resolve(new Response('',{status:503})):fetch(resource,opts)
  try{
-  await send('settings',sender,{settings:pair})
+  await send('settings',sender,{settings:pair,previousPins:'agenda'},{},400)
+  await send('settings',sender,{settings:pair,previousPins:['ski','ski']},{},400)
+  await send('settings',sender,{settings:pair,previousPins:saved.settings.pinned})
+  await send('settings',sender,{settings:pair,previousPins:pair.pinned.toReversed()})
+  await send('settings',sender,{settings:pair,previousPins:['agenda','news']},{},409)
+  await send('settings',sender,{settings:{...defaults},calendar:'',previousPins:saved.settings.pinned},{},409)
+  const afterConflict=await state(sender)
+  assert.deepEqual(afterConflict.settings.pinned,pair.pinned)
+  assert.equal(afterConflict.calendarSet,true)
   const preview=await send('display-preview',sender,{settings:pair})
   assert.equal(preview.headers.get('X-Widgets'),'agenda,ski')
   assert.equal(preview.headers.get('X-Calendar'),'unavailable')

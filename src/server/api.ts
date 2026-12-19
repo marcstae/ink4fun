@@ -2,7 +2,7 @@ import {readFile} from 'node:fs/promises'
 import sharp from 'sharp'
 import {appOrigin,authenticate,check,config,createSession,json,lockCalendar,Problem,rpc,settingsOf,sha,verifyOrigin} from './security.ts'
 import {finishLogin,loginRedirect} from './pocketid.ts'
-import {type Account,type Device,type Widget,defaults,isBuiltIn,categoryKey,fallbackCategory,liveContact} from '../lib/model.ts'
+import {type Account,type Device,type Widget,defaults,widgets,widgetLimit,isBuiltIn,categoryKey,fallbackCategory,liveContact} from '../lib/model.ts'
 import {block,packSize,valid} from '../lib/panel.ts'
 import {assetPack,assetPath,decodePack,imagePack,includedUploads,preview} from './render.ts'
 import {device,nextCheck} from './device.ts'
@@ -141,7 +141,10 @@ async function route(req:Request,parts:string[]){
      if(calendarIssue)image.headers.set('X-Calendar',calendarIssue)
      return image
    }
-   const result=await rpc('settings',{session,settings,calendar})
+   const {previousPins}=q
+   if(previousPins!==undefined)check(Array.isArray(previousPins)&&previousPins.length<=widgetLimit&&
+    new Set(previousPins).size===previousPins.length&&previousPins.every(k=>widgets.includes(k)))
+   const result=await rpc('settings',{session,settings,calendar,previousPins})
    if(calendar!==undefined)clearCalendars()
    return Response.json(result)
   }

@@ -199,6 +199,12 @@ export default function Display({account,done}:{account:Account;done:(message:st
   votes:s.level==='ch'?'Schweiz':s.level==='town'?s.town||'Gemeinde wählen':s.canton,fuel:s.compare?'Mit Fahrtkosten':'Villnachern',
   avalanche:s.avalancheRegion||'Warnregion wählen',ski:s.resort||'Gebiet wählen',water:s.waterStation||'Messstelle wählen'}
  const change=(patch:Partial<Settings>)=>{set({...s,...patch});preview('');fail('')}
+ // A second device can change the pins while this tab stays open.
+ useEffect(()=>{
+  if(dirty||busy||pinStep==='edit'||pinStep==='save'||settingsKey(account.settings)===settingsKey(saved))return
+  set(account.settings);markSaved(account.settings);preview('');fail('');pin(undefined)
+  autoEnabled.current=false
+ },[account.settings])
  useEffect(()=>{
   editSelection(false);sorting(false);preview('');fail('');pin(undefined)
  },[masked])
@@ -257,7 +263,7 @@ export default function Display({account,done}:{account:Account;done:(message:st
     setVisible(active.filter(k=>keys.includes(k)))
     preview(URL.createObjectURL(await response.blob()))
    }else{
-    await call('settings',payload)
+    await call('settings',{...payload,previousPins:saved.pinned})
     set(settings);markSaved(settings);autoEnabled.current=false
     setLink(undefined);preview('');open(undefined);sorting(false)
     editSelection(false)
