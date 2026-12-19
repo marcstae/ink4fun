@@ -210,7 +210,7 @@ button.panel-status.attention:hover:enabled{background:#f8dfd3}
 .auto-label svg,.auto-jump svg{width:19px;height:19px;flex:none}
 .auto-choice small,.selection-preview small{display:block;text-wrap:pretty}
 .auto-choice summary{font-size:.91rem;font-weight:700;cursor:pointer;line-height:1.35;padding:13px 0;margin-bottom:-9px;color:var(--pine)}
-.auto-choice ul{padding-inline-start:20px;margin:9px 0 0;font-size:.9rem;line-height:1.45}
+.auto-choice ul{padding-inline-start:20px;margin:9px 0;font-size:.9rem;line-height:1.45}
 .auto-choice li+li{margin-top:6px}
 .auto-choice input{scroll-margin-block:140px}
 .auto-jump{color:var(--muted);gap:5px;width:100%;padding:2px;min-height:44px;font-weight:640;font-size:.87rem}

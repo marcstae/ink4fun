@@ -103,9 +103,9 @@ Jede Person wählt für ihren Rahmen **Vollbild** oder **Mit Widgets**. Die App 
 
 Der Countdown allein steht **unten**, Kalender und Wetter zusammen **rechts**. Bei drei oder vier sichtbaren Widgets nutzt der Rahmen **beide Ränder**.
 
-Von den **16 Widgets** passen bis zu vier gleichzeitig aufs Display. Unter **Immer anzeigen** reservierst du Plätze für deine Favoriten. Der Kalender bekommt beim Einschalten automatisch einen Platz, sofern noch einer frei ist. So bleibt er auch an Tagen ohne Termine sichtbar.
+Von den **16 Widgets** passen bis zu vier gleichzeitig aufs Display. Unter **Immer anzeigen** reservierst du feste Plätze. Der Kalender bekommt beim Einschalten automatisch einen Platz, sofern noch einer frei ist. Er bleibt auch an Tagen ohne Termine sichtbar. Fehlt der heutige Schneebericht, bleiben bei einem angehefteten Skigebiet der Name und ein Hinweis stehen. Ein abgelaufener Countdown gibt seinen Platz frei.
 
-Beim fünften Widget schaltet sich die automatische Auswahl ein. Vor dem Speichern kannst du festlegen, was bleiben soll. Die übrigen Plätze richten sich nach Tageszeit, Saison und Reihenfolge. So erscheinen ÖV-Abfahrten werktags von 06 bis 09 Uhr und die Schneehöhe im Winter. Bei mehr passenden Widgets als freien Plätzen wechselt der letzte freie Platz täglich.
+**Solange Platz ist, bleiben alle Widgets mit verfügbaren Daten sichtbar.** Beim fünften Widget schaltet sich die automatische Auswahl ein. Nur bei Platzmangel haben zum Beispiel die ÖV-Abfahrten von Montag bis Freitag zwischen 06 und 09 Uhr und die Schneehöhe im Winter Vorrang. Die Automatik beachtet deine Reihenfolge. Gibt es mehr passende Widgets als Plätze, wechselt die Belegung des letzten freien Platzes täglich.
 
 <details>
 <summary>Widgets sortieren, Kalender einrichten und die Akkulaufzeit sehen</summary>

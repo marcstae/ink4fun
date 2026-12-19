@@ -96,7 +96,12 @@ test('a new calendar refreshes on preview, coalesces reads and retries empty res
  const preview=()=>displayFrame(undefined,{...shared,layout:'both'},encrypted,now,true)
  assert.deepEqual((await preview()).visible,['agenda'])
  assert.equal(lastUrl,url)
+ // A device waking after the cache expires must get the updated calendar on that same request.
+ feed=cal([])
+ const updated=await displayFrame(undefined,{...shared,layout:'both',pinned:['agenda']},encrypted,now+16*60000)
+ assert.equal(updated.calendarIssue,'empty')
+ assert.deepEqual(updated.visible,['agenda'])
  delete config().sharedCalendar
  assert.equal((await preview()).calendarIssue,'unavailable')
- assert.equal(calls,before+1)
+ assert.equal(calls,before+2)
 })

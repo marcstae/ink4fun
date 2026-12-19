@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {defaults} from '../src/lib/model.ts'
-import {eligibleWidgets} from '../src/lib/visibility.ts'
+import {displayFrame,widgetMarkup} from '../src/server/widgets.ts'
 import {places,weatherAt,weatherFrom,widgetPlan} from '../src/server/sources.ts'
 import {regions,resorts,riskFrom,skiFrom,waterAt,waterStations} from '../src/server/regions.ts'
 
@@ -50,11 +50,9 @@ test('place and sector lookups skip malformed rows and return selectable IDs',as
  assert.deepEqual((await resorts(' Mürren ')).map(p=>p.skiId),['muerren-123'])
 })
 
-test('Zurich switches season at midnight, pins keep zero measurements only while fresh',async t=>{
+test('pinned gauges keep their space at a season change, zero readings expire without becoming stale values',async t=>{
  const order=['snow','ski','avalanche','water']
  const s={...defaults,order,layout:'both',smart:true,snow:true,snowId:'DAV2',ski:true,avalanche:true,water:true,waterId:'1234'}
- assert.deepEqual(eligibleWidgets(s,now-1),order.slice(0,3))
- assert.deepEqual(eligibleWidgets(s,now),['water'])
  const at=now-179*60000
  const reading=(loc,val,timestamp=at)=>({par:'temperature',loc,val,timestamp:timestamp/1000})
  t.mock.method(Date,'now',()=>now)
@@ -72,5 +70,40 @@ test('Zurich switches season at midnight, pins keep zero measurements only while
  assert.deepEqual(await waterStations('Aare'),[{waterId:'1234',waterStation:'Aare'}])
  assert.equal((await waterAt('1235',now)).degrees,-1)
  for(const id of ['1236','1237'])assert.equal(await waterAt(id,now),undefined)
- assert.deepEqual((await plan(now+120000)).settings.order,[])
+ const expired=await plan(now+120000)
+ assert.deepEqual(expired.settings.order,['snow','water'])
+ assert.equal(expired.fields.snow,undefined)
+ assert.equal(expired.fields.water,undefined)
+})
+
+test('calendar and ski report keep both reserved places across midnight, source failure and reopening',async t=>{
+ const day=Date.parse('2026-12-18T23:00:00Z')
+ const s={...defaults,layout:'both',agenda:true,ski:true,skiId:'berg-1812',resort:'Bergbahnen am See',pinned:['agenda','ski']}
+ let date='18.12.2026',lifts=3
+ t.mock.method(globalThis,'fetch',async url=>{
+  assert.match(url,/\/berg-1812\/$/)
+  return new Response('<h1>Schneebericht Bergbahnen am See</h1>Letzte Aktualisierung: '+date+', 07:29 Anlagen (heute offen / total) '+lifts+' / 13')
+ })
+ const read=async time=>{
+  const plan=await widgetPlan(s,'',time)
+  assert.deepEqual(plan.settings.order,['agenda','ski'])
+  const panel=await displayFrame(undefined,s,'',time)
+  const preview=await displayFrame(undefined,s,'',time,true)
+  assert.deepEqual(panel.visible,['agenda','ski'])
+  assert.equal(panel.layout,'right')
+  assert.equal(panel.calendarIssue,'unavailable')
+  assert.deepEqual(panel.page,preview.page)
+  return widgetMarkup(plan.settings,plan.fields,time).replace(/<[^>]+>/g,' ').replace(/\s+/g,' ')
+ }
+ assert.match(await read(day-60000),/3\/13/)
+ const overnight=await read(day)
+ assert.match(overnight,/Kalender nicht erreichbar/)
+ assert.match(overnight,/Bergbahnen am See/)
+ assert.match(overnight,/Kein aktueller Bericht/)
+ assert.doesNotMatch(overnight,/3\/13|0\/13/)
+ date='19.12.2026'
+ lifts=0
+ assert.match(await read(day+8*3600000),/0\/13/)
+ lifts=8
+ assert.match(await read(day+8.5*3600000),/8\/13/)
 })

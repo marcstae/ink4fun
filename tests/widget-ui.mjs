@@ -85,7 +85,9 @@ try{
  await page.evaluate(()=>window.scrollTo(0,0))
  await snap(page,engine+'-widgets')
  // A freshly shared calendar can take a moment to publish. Retrying must not save anything.
+ await check('Gipfel des Tages').check()
  await check('Kalender').check()
+ assert.match(await page.locator('#auto-help').innerText(),/Alle haben Platz/)
  const source=page.getByLabel('Kalenderlink',{exact:true})
  const draft='webcal://caldav.icloud.com/published/2/just-a-local-test'
  await source.fill(draft)
@@ -98,13 +100,15 @@ try{
   assert.equal(payload.settings.calendarSource,'shared')
   previews.push(payload.settings)
   const issue=['empty','unavailable'][previews.length-1]
-  return route.fulfill({contentType:'image/png',headers:{'X-Widgets':'agenda',...issue?{'X-Calendar':issue}:{}},
+  return route.fulfill({contentType:'image/png',headers:{'X-Widgets':'agenda, peak',...issue?{'X-Calendar':issue}:{}},
    body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIW2P4////fwAJ+wP9KobjigAAAABJRU5ErkJggg==','base64')})
  })
  await click('Vorschau')
  await dialog.getByText(/Noch keine kommenden Termine/).waitFor()
+ assert.match(await dialog.locator('.selection-preview').innerText(),/Jetzt sichtbar · 2 von 2/)
  await button(dialog,'Erneut prüfen').click()
  await dialog.getByText(/nicht geladen werden/).waitFor()
+ assert.doesNotMatch(await dialog.innerText(),/Freigabelink/)
  await button(dialog,'Erneut prüfen').click()
  await dialog.locator('.calendar-hint').waitFor({state:'hidden'})
  assert.deepEqual(previews.map(v=>v.pinned),[['agenda'],['agenda'],['agenda']])
@@ -116,6 +120,7 @@ try{
  assert.equal((await state(page)).calendarSet,false)
  await source.fill('')
  await check('Kalender').uncheck()
+ await check('Gipfel des Tages').uncheck()
  await click('Vollbild')
  assert.ok(await submit.isDisabled())
  await click('Mit Widgets')
@@ -199,6 +204,8 @@ try{
  await dialog.getByText('Immer anzeigen',{exact:true}).waitFor()
  const fixed=name=>dialog.getByRole('checkbox',{name:name+' immer anzeigen',exact:true})
  for(const name of ['Countdown','Ausflugsidee','Skigebiet','Abstimmungen'])await fixed(name).check()
+ assert.match(await dialog.innerText(),/Auch ohne Tagesbericht/)
+ assert.doesNotMatch(await dialog.innerText(),/Wenn Daten vorliegen|kann ein anderes Widget den Platz nutzen/)
  assert.ok(await fixed('Otter & Ente').isDisabled())
  await fixed('Skigebiet').uncheck()
  assert.ok(await fixed('Otter & Ente').isEnabled())

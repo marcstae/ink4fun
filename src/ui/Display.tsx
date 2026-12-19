@@ -136,19 +136,15 @@ function WidgetOrder({items,change}:{items:Widget[];change:(order:Widget[])=>voi
 function PinSelection({s,save,close,apply}:{s:Settings;save:boolean;close:()=>void;apply:(pins:Widget[])=>void}){
  const [pins,pick]=useState(s.pinned)
  const full=pins.length===widgetLimit
- const winter='November bis April'
- const rules:Partial<Record<Widget,string>>={departures:'Mo bis Fr, 6 bis 9 Uhr',snow:winter,ski:winter,avalanche:winter,
-  countdown:'Ab 30 Tagen vorher',water:'Mai bis September'}
+ const notes:Partial<Record<Widget,string>>={agenda:'Auch an Tagen ohne Termine',ski:'Auch ohne Tagesbericht',countdown:'Bis zum Ereignis'}
  return <Dialog title="Immer anzeigen" close={close}>
   <div className="stack">
-   <div>Wähle, was auf deinem Display bleiben soll. Die übrigen Plätze füllt {s.smart?'die Automatik':'deine Reihenfolge'}.
+   <div>Angeheftete Widgets behalten ihren Platz. Fehlen aktuelle Daten, siehst du dort einen Hinweis.
     <small className="pin-count" role="status"><Pin/>{pins.length} von {widgetLimit} Plätzen reserviert</small>
    </div>
    <div className="pin-list">{s.order.filter(k=>s[k]).map(k=>{
     const Glyph=icons[k],checked=pins.includes(k)
-    const note=checked?
-     k==='agenda'?'Auch an Tagen ohne Termine':k==='countdown'?'Bis zum Ereignis':'Wenn Daten vorliegen':
-     s.smart?rules[k]:undefined
+    const note=checked?notes[k]:undefined
     return <label key={k} className="widget-label">
      <span className={'widget-icon '+k}><Glyph/></span>
      <span className="grow">{widgetTitles[k]}{note&&<small>{note}</small>}</span>
@@ -157,7 +153,7 @@ function PinSelection({s,save,close,apply}:{s:Settings;save:boolean;close:()=>vo
     </label>
    })}</div>
    <div className="pin-footer">
-    <small>{full?'Für ein anderes Widget gib zuerst einen Platz frei.':'Fehlen Messwerte, kann ein anderes Widget den Platz nutzen.'}</small>
+    {full&&<small>Für ein anderes Widget gib zuerst einen Platz frei.</small>}
     <div className="row buttons">
      <button onClick={close}>Zurück</button>
      <button className="primary" onClick={()=>apply(pins)}>{save?<><Save/>Speichern</>:'Übernehmen'}</button>
@@ -256,7 +252,7 @@ export default function Display({account,done}:{account:Account;done:(message:st
    const payload=paused?{settings:{...settings,layout:'full'}}:{settings,calendar}
    if(sample){
     const response=await request('display-preview',payload)
-    const keys=response.headers.get('X-Widgets')?.split(',')||[]
+    const keys=response.headers.get('X-Widgets')?.split(',').map(key=>key.trim())||[]
     setCalendarIssue(response.headers.get('X-Calendar'))
     setVisible(active.filter(k=>keys.includes(k)))
     preview(URL.createObjectURL(await response.blob()))
@@ -336,17 +332,18 @@ export default function Display({account,done}:{account:Account;done:(message:st
        checked={s.smart} onChange={e=>{autoEnabled.current=false;change({smart:e.target.checked})}}/></label>
      </div>
      <small id="auto-help" aria-live="polite">{overflow?
-      pinned.length===widgetLimit?'Alle Plätze sind reserviert. Andere Widgets rücken nur bei fehlenden Daten nach.':
-      s.smart?'Es gibt '+widgetLimit+' Plätze für '+active.length+' Widgets. Der letzte freie Platz wechselt täglich.':'Die freien Plätze folgen deiner Reihenfolge.':
-      s.smart?'Passt die Auswahl an Tageszeit und Saison an.':'Aktiviert sich beim fünften Widget.'}</small>
-     {s.smart&&<details>
-      <summary>Was wird wann gezeigt?</summary>
+      pinned.length===widgetLimit?'Alle Plätze sind reserviert. Unter «Immer anzeigen» kannst du einen freigeben.':
+      s.smart?'Es gibt '+widgetLimit+' Plätze für '+active.length+' Widgets. Die Automatik verteilt die freien Plätze.':'Die freien Plätze folgen deiner Reihenfolge.':
+      'Alle haben Platz. Die Automatik wählt erst aus, wenn mehr als vier Widgets verfügbar sind.'}</small>
+     {s.smart&&overflow&&pinned.length<widgetLimit&&<details>
+      <summary>Was hat bei Platzmangel Vorrang?</summary>
       <ul>
-       <li>ÖV von Montag bis Freitag zwischen 6 und 9 Uhr.</li>
-       <li>Schnee, Skigebiete und Lawinen von November bis April, Badewasser von Mai bis September.</li>
-       <li>Der Countdown erscheint ab 30 Tagen vor dem Ereignis.</li>
-       <li>Auf freien Plätzen haben zeitkritische Infos Vorrang. Danach gilt deine Reihenfolge.</li>
+       <li>ÖV von Montag bis Freitag zwischen 6 und 9 Uhr</li>
+       <li>Schnee, Skigebiet und Lawinen von November bis April</li>
+       <li>Wassertemperatur von Mai bis September</li>
+       <li>Countdown ab 30 Tagen vor dem Ereignis</li>
       </ul>
+      <small>Sonst gilt deine Reihenfolge. Gibt es mehr passende Widgets als Plätze, wechselt das letzte täglich.</small>
      </details>}
     </div>}
    </fieldset>
@@ -366,6 +363,7 @@ export default function Display({account,done}:{account:Account;done:(message:st
       <strong><CalendarDays aria-hidden="true"/>Kalender</strong>
       <small>{calendarIssue==='empty'?'Noch keine kommenden Termine im geteilten Kalender. Neue Einträge können etwas später erscheinen.':
        calendarIssue==='capacity'?'Alle Plätze sind belegt. Reserviere unter «Immer anzeigen» einen Platz für den Kalender.':
+       shared?'Unser Kalender konnte gerade nicht geladen werden. Beim nächsten Abruf versuchen wir es wieder.':
        'Der Kalender konnte gerade nicht geladen werden. Prüfe bei Bedarf den Freigabelink.'}</small>
       {calendarIssue!=='capacity'&&<button className="link" disabled={busy} onClick={()=>void save(true)}><RefreshCw className={busy?'spin':''}/>Erneut prüfen</button>}
      </div>}

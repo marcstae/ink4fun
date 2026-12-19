@@ -159,8 +159,15 @@ function tile(kind:Widget,w:number,h:number,d:Fields,s:Settings,now:number){
  if(kind==='departures'&&d.departures)return departures(d.departures,s.station,w,h)
  const metric=detailTile(kind,w,h,d,s,now)
  if(metric)return metric
- const note=kind==='avalanche'?'Bulletin auf slf.ch prüfen':'Keine aktuellen Daten'
- return header(kind,w,widgetTitles[kind])+paragraph(0,32,w,h-32,note,['lead','body']).svg
+ const note=kind==='avalanche'?'Bulletin auf slf.ch prüfen':kind==='ski'?'Kein aktueller Bericht':'Keine aktuellen Daten'
+ const locations:Partial<Record<Widget,string>>={ski:s.resort.replace(/ Ag$/,' AG'),snow:s.snowStation,water:s.waterStation,avalanche:s.avalancheRegion,
+  weather:s.location,departures:s.station}
+ const label=locations[kind]
+ const wide=w>500,x=wide?218:0,y=wide?4:w<200?43:32
+ const name=paragraph(x,y,w-x,h-y-26,label||'',['title','lead','strong','body'])
+ const top=y+name.height+(label?8:0)
+ return header(kind,wide?208:w,kind==='apod'?'NASA':widgetTitles[kind])+name.svg+
+  paragraph(x,top,w-x,h-top,note,['reading','body','caption']).svg
 }
 
 // Photographs need the full right column. The remaining places follow the chosen order.
@@ -177,9 +184,9 @@ export function widgetSlots(s:Settings){
   ...foot.map((kind,i)=>({kind,x:i*total/foot.length,y,w:total/foot.length,h:480-y}))
  ]
 }
-export function widgetMarkup(s:Settings,data:Fields,now:number,photos:PhotoSlot[]=[]){
+export function widgetMarkup(s:Settings,data:Fields,now:number,photos:PhotoSlot[]=[],slots=widgetSlots(s)){
  let markup=''
- for(const {kind,x,y,w,h} of widgetSlots(s)){
+ for(const {kind,x,y,w,h} of slots){
   const left=x+12,top=y+12,span=w-24,height=h-24
   if(x===600)markup+=rule(x,y+12,1,h-24)
   if(x===600&&y)markup+=rule(left,y,span)
@@ -192,25 +199,29 @@ export function widgetMarkup(s:Settings,data:Fields,now:number,photos:PhotoSlot[
  return markup
 }
 export async function decorate(page:Uint8Array,s:Settings,fields:Fields,now:number){
- const photos:PhotoSlot[]=[]
- await paint(page,widgetMarkup(s,fields,now,photos))
- await Promise.all(photos.map(slot=>paintPhoto(page,slot)))
+ for(const slot of widgetSlots(s)){
+  const photos:PhotoSlot[]=[]
+  try{
+   await paint(page,widgetMarkup(s,fields,now,photos,[slot]))
+   for(const photo of photos)await paintPhoto(page,photo)
+  }catch{
+   // A broken image or feed must not erase the other tiles.
+   const {kind,x,y,w,h}=slot
+   console.warn('Widget konnte nicht gezeichnet werden',kind)
+   const clear='<rect x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" fill="white"/>'
+   await paint(page,clear+widgetMarkup(s,{},now,[],[slot]))
+  }
+ }
 }
 export async function displayFrame(pack:Uint8Array|undefined,s:Settings,calendar:string,now:number,wait=false){
  const create=(layout:Settings['layout'])=>pack?place(pack,layout):new Uint8Array(frameSize).fill(0x11)
- if(displayLayout(s)!=='full'){
-  try{
-   const {settings,fields}=await widgetPlan(s,calendar,now,wait)
-   const layout=displayLayout(settings),page=create(layout)
-   if(layout!=='full')await decorate(page,settings,fields,now)
-   const calendarIssue=!s.agenda?undefined:!fields.agenda?'unavailable':!fields.agenda.length?'empty':
-    !settings.order.includes('agenda')?'capacity':undefined
-   return {layout,page,visible:settings.order,calendarIssue}
-  }catch{
-   if(wait)throw new Error('Vorschau gerade nicht verfügbar.')
-  }
- }
- return {layout:'full' as const,page:create('full'),visible:[]}
+ if(displayLayout(s)==='full')return {layout:'full' as const,page:create('full'),visible:[]}
+ const {settings,fields}=await widgetPlan(s,calendar,now,wait)
+ const layout=displayLayout(settings),page=create(layout)
+ if(layout!=='full')await decorate(page,settings,fields,now)
+ const calendarIssue=!s.agenda?undefined:!fields.agenda?'unavailable':!fields.agenda.length?'empty':
+  !settings.order.includes('agenda')?'capacity':undefined
+ return {layout,page,visible:settings.order,calendarIssue}
 }
 export async function displayPreview(s:Settings,calendar:string,data:string){
  const pack=data?decodePack(data):await assetPack('m24')

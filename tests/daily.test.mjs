@@ -36,26 +36,38 @@ test('different idea and canton each day, seasonal suggestions including leap da
   assert.match(tripFor(year+'-12-24').detail,/Fischotter/)
  }
 })
-test('visibility uses Zurich wall time across DST, excludes elapsed countdowns and frees unused space',async()=>{
- const config={...chosen('departures','snow','water','countdown'),event:'Reise',eventDate:'2027-01-17',layout:'both',
-  smart:true}
+test('when there is room, times and seasons never hide a usable widget',async()=>{
+ const config={...chosen('departures','snow','water','countdown'),event:'Reise',eventDate:'2027-01-17',smart:true}
  const data={departures:{rows:[{}]},snow:{},water:{}}
- const order=(time,fields={})=>withVisibleWidgets(config,Date.parse(time),{...data,...fields}).order
- assert.deepEqual(order('2026-12-17T05:00Z'),['departures','snow'])
- assert.deepEqual(order('2026-12-18T07:59Z'),['departures','snow','countdown'])
- assert.deepEqual(order('2026-12-18T08:00Z'),['snow','countdown'])
- assert.deepEqual(order('2026-12-19T05:00Z'),['snow','countdown'])
- assert.deepEqual(order('2027-01-17T20:00Z'),['snow','countdown'])
- assert.deepEqual(order('2027-01-17T23:00Z'),['snow'])
- assert.deepEqual(order('2027-03-29T04:00Z'),['departures','snow'])
- assert.deepEqual(order('2027-07-01T04:00Z'),['departures','water'])
- assert.equal(displayLayout(withVisibleWidgets(config,Date.parse('2027-07-01T16:00Z'),data)),'bottom')
- const off={...chosen('water'),smart:true}
+ const order=time=>withVisibleWidgets(config,Date.parse(time),data).order
+ for(const time of ['2026-12-17T05:00Z','2026-12-19T17:00Z','2027-01-17T20:00Z'])assert.deepEqual(order(time),config.order)
+ assert.deepEqual(order('2027-01-17T23:00Z'),['departures','snow','water'])
+ assert.deepEqual(order('2027-07-01T16:00Z'),['departures','snow','water'])
+ const spare={...config,news:true,peak:true,order:['news','peak',...config.order]}
+ assert.deepEqual(withVisibleWidgets(spare,now,data).order,config.order)
+ const empty=withVisibleWidgets({...chosen('news','agenda','departures'),smart:true},now,{agenda:[],departures:{rows:[]}})
+ assert.deepEqual(empty.order,['agenda','departures'])
+ const off={...config,layout:'full',pinned:['water']}
  assert.deepEqual(eligibleWidgets(off,now),[])
  const frame=await displayFrame(undefined,off,'',now,true)
  assert.equal(frame.layout,'full')
  assert.ok(frame.page.every(c=>c===0x11))
- assert.deepEqual(withVisibleWidgets({...chosen('news','agenda'),smart:true},now,{agenda:[]}).order,[])
+})
+test('when space is tight, Zurich time sets priority across seasons and DST',()=>{
+ const order=['departures','snow','water','countdown','trip','peak']
+ const config={...chosen(...order),eventDate:'2027-01-17',smart:true}
+ const data={departures:{rows:[{}]},snow:{},water:{},trip:{},peak:{}}
+ const shows=(time,key)=>withVisibleWidgets(config,Date.parse(time),data).order.includes(key)
+ for(const [at,commute] of [['2026-12-18T07:59Z',true],['2026-12-18T08:00Z',false],['2026-12-19T05:00Z',false],
+     ['2027-03-29T03:59Z',false],['2027-03-29T04:00Z',true],['2027-03-29T07:00Z',false]]){
+  const selected=withVisibleWidgets({...config,news:true,order:[...order,'news']},Date.parse(at),{...data,news:{}}).order
+  assert.equal(selected.includes('departures'),commute,at)
+  assert.equal(selected.length,4)
+ }
+ assert.equal(shows('2026-12-17T05:00Z','countdown'),false)
+ assert.equal(shows('2026-12-18T05:00Z','countdown'),true)
+ assert.equal(shows('2027-07-01T04:00Z','water'),true)
+ assert.equal(shows('2027-07-01T04:00Z','snow'),false)
 })
 test('all 366 trip and summit labels fit the four panel layouts',()=>{
  for(let t=Date.UTC(2028,0,1);t<Date.UTC(2029,0,1);t+=inDay){
@@ -68,17 +80,18 @@ test('all 366 trip and summit labels fit the four panel layouts',()=>{
 })
 test('one switch handles overflow, time-sensitive widgets and daily rotation',()=>{
  const s={...defaults,layout:'right',smart:true}
+ const pool=['news','trip','peak','animal','weather','fuel','votes']
  const all=new Set()
  for(let i=0;i<36;i++){
-  const day=iso(now+i*inDay)
-  const visible=todayOrder(s,widgets,day)
+  const time=now+i*inDay
+  const visible=todayOrder(s,pool,time)
   assert.equal(visible.length,4)
-  for(const k of ['avalanche','departures','countdown'])assert.ok(visible.includes(k))
-  assert.deepEqual(todayOrder(s,widgets,day),visible)
+  assert.deepEqual(visible.slice(0,3),pool.slice(0,3))
+  assert.deepEqual(todayOrder(s,pool,time),visible)
   visible.forEach(k=>all.add(k))
  }
- assert.equal(all.size,widgets.length)
- assert.deepEqual(todayOrder({...s,smart:false},widgets,'2026-12-18'),widgets.slice(0,4))
+ assert.equal(all.size,pool.length)
+ assert.deepEqual(todayOrder({...s,smart:false},widgets,now),widgets.slice(0,4))
  const legacy={layout:'right',news:true,trip:true,peak:true,weather:true,air:true,apod:true,animal:true}
  assert.equal(settingsOf(legacy).smart,true)
  assert.equal(settingsOf({...legacy,smart:false}).smart,false)
@@ -86,8 +99,8 @@ test('one switch handles overflow, time-sensitive widgets and daily rotation',()
  assert.equal(upgraded.smart,true)
  assert.ok(!('rotate' in upgraded)&&!('when' in upgraded))
  assert.equal(settingsOf({layout:'right',weather:true,when:{waste:'eve',warnings:'data'}}).smart,false)
- assert.deepEqual(todayOrder(s,['air','news'],'2026-12-18'),['air','news'])
- assert.deepEqual(todayOrder(s,[],'2026-12-18'),[])
+ assert.deepEqual(todayOrder(s,['air','news'],now),['air','news'])
+ assert.deepEqual(todayOrder(s,[],now),[])
 })
 test('retired widgets disappear from saved schedules without changing the remaining order or explicit pins',()=>{
  const order=widgets.toReversed()
@@ -103,7 +116,7 @@ test('retired widgets disappear from saved schedules without changing the remain
  for(const pinned of [null,{},'agenda',['waste'],['invalid'],['news','news'],widgets.slice(0,5)])assert.throws(()=>settingsOf({...old,pinned}))
  for(const invalid of [null,{},[...order,'bad'],[...order.slice(1),order[1]]])assert.throws(()=>settingsOf({...old,order:invalid}))
 })
-test('pins reserve slots in either selection mode, respect expiry and release stale data',async()=>{
+test('pins reserve slots in either selection mode even on source failure, until the event has passed',async()=>{
  const s={...chosen('trip','peak','news','animal','agenda','water','countdown'),pinned:['water','agenda','countdown'],eventDate:'2026-12-17'}
  const data={trip:{},peak:{},news:{},agenda:[],water:{degrees:0}}
  for(const smart of [false,true]){
@@ -114,14 +127,20 @@ test('pins reserve slots in either selection mode, respect expiry and release st
   }
   const free=withVisibleWidgets({...s,smart},now,{...data,water:undefined}).order
   assert.equal(free.length,4)
-  assert.ok(free.includes('agenda')&&!free.includes('water'))
+  assert.ok(free.includes('agenda')&&free.includes('water')&&!free.includes('countdown'))
   const fullyPinned={...s,smart,pinned:['animal','agenda','water','news']}
-  assert.deepEqual(withVisibleWidgets(fullyPinned,now,data).order,['news','animal','agenda','water'])
+  for(const fields of [data,{}])assert.deepEqual(withVisibleWidgets(fullyPinned,now,fields).order,['news','animal','agenda','water'])
  }
  const frame=await displayFrame(undefined,{...chosen('agenda'),pinned:['agenda']},'',now,true)
  assert.equal(frame.calendarIssue,'unavailable')
  assert.deepEqual(frame.visible,['agenda'])
  assert.ok(valid(frame.page,frameSize))
+})
+test('every pin gets its place even if all external sources are down',()=>{
+ for(const key of widgets)for(const smart of [true,false]){
+  const s={...chosen(...widgets),eventDate:'2027-01-01',pinned:[key],smart}
+  assert.ok(withVisibleWidgets(s,now,{}).order.includes(key),key)
+ }
 })
 test('every order of up to four widgets tiles the remaining area without overlap',()=>{
  let count=0
@@ -200,6 +219,19 @@ test('missing images and unreadable charts yield their space to another widget',
  const s=chosen('apod','air','trip','news','weather','peak')
  const data={apod:{video:true},air:{picture:Buffer.from('test')},news:{},weather:{},peak:{},trip:{}}
  assert.deepEqual(withVisibleWidgets(s,now,data).order,['air','trip','news','weather'])
+})
+test('a damaged photo leaves the other widget intact and shows the same fallback as a missing photo',async t=>{
+ const s={...chosen('agenda','apod'),pinned:['agenda','apod']}
+ const agenda=[{day:'Heute',title:'Bahnhof',time:'13:15'}]
+ const apod={picture:Buffer.from('broken'),date:'2026-12-18',title:'Test',credit:'Test'}
+ const actual=new Uint8Array(frameSize).fill(17),expected=actual.slice()
+ const warn=t.mock.method(console,'warn',()=>{})
+ await decorate(actual,s,{agenda,apod},now)
+ await decorate(expected,s,{agenda},now)
+ assert.equal(warn.mock.callCount(),1)
+ assert.equal(warn.mock.calls[0].arguments.at(-1),'apod')
+ assert.ok(Buffer.from(actual).equals(expected))
+ assert.ok(actual.subarray(0,240*400).some(v=>v!==17))
 })
 test('both daily photos keep a full column even when selected after other widgets',async()=>{
  const picture=await sharp({create:{width:156,height:102,channels:3,background:'#163972'}}).png().toBuffer()

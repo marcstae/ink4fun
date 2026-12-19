@@ -1,6 +1,6 @@
 import {cached,load,plain} from './feed.ts'
 export {clearCalendars} from './feed.ts'
-import {swissTime,validDay,type Place,type Settings,type SnowStation,type Station} from '../lib/model.ts'
+import {swissTime,validDay,widgetLimit,type Place,type Settings,type SnowStation,type Station} from '../lib/model.ts'
 import {check,config,sha,unlockCalendar} from './security.ts'
 import {calendarLink,readAgenda,type Slot} from './calendar.ts'
 import {swissGrid,astronomy,historical,type DayImage} from './daily.ts'
@@ -174,7 +174,8 @@ export async function sources(s:Settings,encrypted:string,now:number,preview=fal
  const wall=swissTime(now),day=wall.slice(0,10)
  const fields:Fields={},jobs:Promise<void>[]=[]
  function add<K extends keyof Fields>(field:K,key:string,minutes:number,keep:number,fn:()=>Promise<Fields[K]>){
-  const wait=preview&&field==='agenda'?'refresh':preview
+  // A battery-powered display may not ask again for half an hour.
+  const wait=preview&&field==='agenda'?'refresh':preview||field==='agenda'||field==='ski'
   jobs.push(cached(field+':'+key,now,minutes,keep,fn,wait).then(value=>{if(value!==undefined)fields[field]=value}))
  }
  if(s.weather||s.animal)add('weather',day+':'+s.latitude+','+s.longitude,30,180,()=>weatherAt(s,now))
@@ -204,15 +205,20 @@ export async function sources(s:Settings,encrypted:string,now:number,preview=fal
 }
 
 export function withVisibleWidgets(s:Settings,now:number,data:Fields){
- const available=eligibleWidgets(s,now).filter(k=>{
+ const candidates=eligibleWidgets(s,now)
+ const available=candidates.filter(k=>{
+  if(s.pinned.includes(k)||k==='countdown'||k==='animal')return true
   if(k==='apod'||k==='air')return !!data[k]?.picture
-  if(k==='countdown'||k==='animal')return true
   if(k==='departures')return !!data.departures?.rows.length
-  if(k==='agenda')return s.pinned.includes(k)||!!data.agenda?.length
+  if(k==='agenda')return !!data.agenda?.length
   return !!data[k]
  })
- const order=todayOrder(s,available,swissTime(now).slice(0,10))
- return {...s,order}
+ // A valid empty calendar or station board is still useful if there is room.
+ const order=todayOrder(s,available,now)
+ if(order.length===widgetLimit)return {...s,order}
+ const spare=candidates.filter(k=>!order.includes(k)&&(k==='agenda'&&data.agenda||k==='departures'&&data.departures))
+  .slice(0,widgetLimit-order.length)
+ return {...s,order:spare.length?candidates.filter(k=>order.includes(k)||spare.includes(k)):order}
 }
 
 export async function widgetPlan(s:Settings,calendar:string,now:number,preview=false){

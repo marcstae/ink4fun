@@ -9,7 +9,7 @@ import {nextCheck} from '../src/server/device.ts'
 import {appOrigin,config,sha,unlockCalendar} from '../src/server/security.ts'
 import {sender,recipient,defaults} from '../src/lib/model.ts'
 import sharp from 'sharp'
-import {assetPack,assetPath,includedUploads} from '../src/server/render.ts'
+import {assetPack,assetPath,includedUploads,preview as pngPreview} from '../src/server/render.ts'
 import {block,valid} from '../src/lib/panel.ts'
 assert.match(process.env.LOVE_DIR||'',/^\.build\/test-[a-zA-Z0-9-]+$/)
 assert.match(process.env.PB_ORIGIN||'',/^http:\/\/127\.0\.0\.1:824[1-9]$/)
@@ -202,6 +202,22 @@ await send('settings',sender,{settings,calendar:'http://127.0.0.1/private'}, {},
  assert.equal(saved.settings.calendarSource,'shared')
  assert.equal(saved.calendarSet,true)
  assert.equal((await state(recipient)).calendarSet,false)
+ const pair={...shared,peak:false,ski:true,resort:'Berg am See',skiId:'berg-3499',pinned:['agenda','ski']}
+ const fetch=globalThis.fetch
+ globalThis.fetch=(resource,opts)=>String(resource)===url||String(resource).startsWith('https://snow.myswitzerland.com/')?
+  Promise.resolve(new Response('',{status:503})):fetch(resource,opts)
+ try{
+  await send('settings',sender,{settings:pair})
+  const preview=await send('display-preview',sender,{settings:pair})
+  assert.equal(preview.headers.get('X-Widgets'),'agenda,ski')
+  assert.equal(preview.headers.get('X-Calendar'),'unavailable')
+  const panel=await send('device',sender)
+  assert.equal(panel.headers.get('X-Layout'),'right')
+  assert.ok((await pngPreview(new Uint8Array(await panel.arrayBuffer()))).equals(Buffer.from(await preview.arrayBuffer())))
+  assert.equal((await send('device',sender,null,{'X-Full':'1'})).headers.get('X-Layout'),'full')
+  assert.deepEqual((await state(sender)).settings.pinned,pair.pinned)
+  assert.equal((await send('device',sender)).headers.get('X-Layout'),'right')
+ }finally{globalThis.fetch=fetch}
  await send('settings',sender,{settings:{...defaults},calendar:''})
  setup('','--remove')
  delete config().sharedCalendar
