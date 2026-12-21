@@ -9,6 +9,7 @@ const cfg=JSON.parse(readFileSync(path.join(dir,'server.json'),'utf8'))
 const data=path.resolve(dir,'pb_data')
 mkdirSync(data,{recursive:true,mode:0o700})
 const child=spawn(pb,['serve','--http='+address,'--dir='+data,'--automigrate=false',
+ '--hooksWatch='+(process.env.PB_HOOKS_WATCH!=='0'),
  '--migrationsDir='+path.resolve('pb/pb_migrations'),'--hooksDir='+path.resolve('pb/pb_hooks')],
  {env:{...process.env,LOVE_INTERNAL:cfg.internal},stdio:['ignore','pipe','pipe']})
 // PocketBase prints its first superuser link on boot. Never relay that link into logs.

@@ -1,0 +1,233 @@
+"""Exercise the actual overlay, panel persistence, HTTP and button paths on the host."""
+from pathlib import Path
+from subprocess import run
+from tempfile import TemporaryDirectory
+import unittest
+
+
+class OverlayTest(unittest.TestCase):
+    def test_temporary_frame(self):
+        root = Path(__file__).resolve().parents[1] / "firmware/ink4fun"
+        ino = (root / "ink4fun.ino").read_text()
+        panel = (root / "panel.h").read_text()
+        notice = (root / "notice.h").read_text()
+
+        def part(source, start, end):
+            return source[source.index(start):source.index(end, source.index(start))]
+
+        code = r'''
+#include <algorithm>
+#include <cassert>
+#include <cstdlib>
+#include <map>
+#include <string>
+#include <vector>
+#include <schedule.h>
+#include <air.h>
+using std::min, std::max;
+#define RTC_DATA_ATTR
+struct String:std::string {
+ using std::string::string;
+ String(int n):std::string(std::to_string(n)){}
+ String(unsigned n):std::string(std::to_string(n)){}
+ long toInt()const{return atol(c_str());}
+ bool isEmpty()const{return empty();}
+};
+uint32_t ms=100,nap=1800,nextPoll=0,manualUntil=0,serialUntil=0,planned=0;
+int64_t epoch=1800000000,sleptAt=0,lastOta=0;
+#define time(x) (epoch+ms/1000)
+uint32_t millis(){return ms;}
+bool before(uint32_t deadline){return deadline&&int32_t(deadline-ms)>0;}
+long constrain(long n,long a,long b){return min(max(n,a),b);}
+bool storageReady=true,paused=false,userWake=false,maskInfos=false,contact=false,updating=false;
+int percent=20,powerSource=0,failures=0,draws=0,stores=0,updates=0;
+bool otaPendingVerify(){return updating;}
+void otaConfirm(){updating=false;}
+void runUpdate(bool){++updates;}
+const char* powerMode(){return "battery";}
+struct Preferences {
+ std::map<String,uint64_t> n;
+ std::map<String,String> s;
+ bool isKey(String k){return s.count(k)||n.count(k);}
+ unsigned getUChar(String k,unsigned d){return n.count(k)?n[k]:d;}
+ bool getBool(String k,bool d){return n.count(k)?bool(n[k]):d;}
+ uint64_t getULong64(String k,uint64_t d){return n.count(k)?n[k]:d;}
+ String getString(String k,String d){return s.count(k)?s[k]:d;}
+ bool putBool(String k,bool v){n[k]=v;return true;}
+ bool putUChar(String k,unsigned v){n[k]=v;return true;}
+ bool putULong64(String k,uint64_t v){n[k]=v;return true;}
+ bool putString(String k,String v){s[k]=v;return true;}
+} prefs;
+''' + part(notice, 'enum class Notice', '// Compose') + part(panel, 'constexpr size_t FRAME', 'static String sha') + r'''
+struct Buf {
+ std::vector<uint8_t> bytes;
+ uint8_t* data;
+ bool failed=false;
+ Buf(size_t size):bytes(size),data(bytes.data()){}
+};
+struct File {
+ char* value;
+ explicit operator bool(){return true;}
+ size_t size(){return FRAME;}
+ size_t write(const uint8_t* data,size_t n){*value=*data;++stores;return n;}
+ size_t read(uint8_t* data,size_t n){memset(data,*value,n);return n;}
+ void close(){}
+};
+struct {
+ std::map<String,char> slots;
+ File open(String k,const char*){return {&slots[k]};}
+} LittleFS;
+String sha(const uint8_t* data,size_t){return String(64,*data);}
+bool frameOK(const uint8_t* data,const String& hash){return sha(data,FRAME)==hash;}
+bool busyError=false;
+char panel=0;
+bool drawFrame(const uint8_t* data){
+ assert(changesLeft(ageSeconds()));
+ usedChanges=busyError?BURST:BURST-changesLeft(ageSeconds())+1;
+ ms+=25000;secondsAtBoot=0;referenceMs=ms;
+ ++draws;panel=*data;return !busyError;
+}
+struct NoticePage {
+ uint8_t* pixels;
+ NoticePage(uint8_t* p):pixels(p){}
+ void card(uint8_t*,String){}
+ void banner(Notice){*pixels='d';}
+};
+''' + panel[panel.index('// Write the inactive'):] + r'''
+void goSleep(uint32_t seconds){planned=seconds;secondsAtBoot=ageSeconds();}
+''' + part(ino, 'static void restoreAge()', 'static uint32_t quietRemaining') + r'''
+void wake(uint32_t seconds){epoch=time(nullptr)+seconds;ms=0;referenceMs=0;restoreAge();}
+constexpr unsigned FW_VERSION=1;
+const String original="123456789abcdef",other="111111111111111";
+struct Reply {
+ int status=200;
+ String layout="air",card=original,hash=String(64,'b'),proof=String(64,'f'),gift="0";
+ int received=FRAME;
+ uint32_t delay=0;
+} response;
+std::map<String,String> request;
+struct HTTPClient {
+ void collectHeaders(const char**,int){}
+ void addHeader(String k,String v){request[k]=v;}
+ int GET(){ms+=response.delay;return response.status;}
+ String header(String k){
+   if(k=="X-Card")return response.card;
+   if(k=="X-Layout")return response.layout;
+   if(k=="X-Hash")return response.hash;
+   if(k=="X-Gift")return response.gift;
+   if(k=="X-Proof")return response.proof;
+   return "1800";
+ }
+ int writeToStream(Buf* b){*b->data=response.hash[0];return response.received;}
+ void end(){}
+};
+struct NetworkClientSecure{};
+bool startRequest(NetworkClientSecure&,HTTPClient&){request.clear();return true;}
+struct {void addHeaders(HTTPClient&){}void sent(){}} climate;
+struct {template<class... T>void printf(T...){}} Serial;
+std::vector<String> acks;
+int airAck=200;
+int confirm(const String& id,const String& hash,const String& proof){
+ assert(hash==response.hash&&proof==response.proof);
+ acks.push_back(id);
+ if(id=="air"&&airAck==409)response={200,"full",other,String(64,'c')};
+ return id=="air"?airAck:200;
+}
+constexpr int LOW=0,HIGH=1;
+int held=-1;
+int digitalRead(int pin){return pin==held?LOW:HIGH;}
+''' + part(ino, 'static bool canOfferAir(', 'static bool fetchPost(') + part(ino, 'static uint32_t pressedAt', 'static void protect(') + r'''
+bool fetch(bool low=false){int status=0;return poll(status,low);}
+void clean(){
+ air={};response={};airAck=200;acks.clear();busyError=false;
+ prefs={};prefs.s["hash"]=String(64,'a');prefs.s["layout"]="right";
+ LittleFS.slots["/a.frame"]='a';panel='a';draws=stores=updates=0;
+ userWake=maskInfos=false;usedChanges=0;secondsAtBoot=0;referenceMs=0;ms=100;
+ epoch=1800000000;percent=20;powerSource=0;
+}
+void start(){
+ assert(fetch()&&request["X-Air"]=="ready"&&request["X-Visible"]==String(64,'a'));
+ assert(currentNotice()==Notice::Air&&panel=='b'&&draws==1&&stores==0&&updates==0);
+ assert(acks.size()==1&&acks[0]=="air"&&air.remaining(ageSeconds())==900);
+ assert(prefs.s["hash"]==String(64,'a')&&prefs.s["layout"]=="right"&&visibleHash().empty());
+}
+int main(){
+ setenv("TZ",TZ_CH,1);tzset();clean();
+ auto ready=[](){return canOfferAir(visibleHash());};
+ assert(ready());
+ assert(!AirOverlay::validCard(nullptr)&&!AirOverlay::validHash(nullptr));
+ for(bool* blocked:{&userWake,&maskInfos,&updating}){*blocked=true;assert(!ready());*blocked=false;}
+ for(auto warning:{Notice::Wifi,Notice::Service,Notice::Charge,Notice::Air}){
+  prefs.n["notice"]=uint8_t(warning);assert(!ready());
+ }
+ prefs.n.clear();prefs.n["uncertain"]=1;assert(!ready());prefs.n.clear();
+ usedChanges=1;assert(!ready());ms+=180000;assert(ready());
+ percent=19;assert(!ready());powerSource=1;assert(ready());
+ response.status=204;assert(fetch(true)&&!request.count("X-Air"));
+ clean();start();response.status=204;
+ sleepNow(7200);assert(planned==900);wake(850);
+ assert(fetch()&&request["X-Air"]==original&&request["X-Visible"]==String(64,'b'));
+ assert(draws==1&&acks.size()==1&&updates==0);
+ sleepNow(3000);assert(planned==50);wake(50);
+ response={200,"right",original,String(64,'a')};
+ assert(fetch()&&!request.count("X-Air")&&request["X-Visible"].empty());
+ assert(panel=='a'&&draws==2&&stores==0&&acks.back()==original&&!ready());
+ ms+=10799000;assert(!ready());ms+=1000;assert(ready());
+
+ // Short right press already released at boot, or held through the first loop.
+ for(int button:{KEY_R,KEY_M}){
+  clean();start();wakeKeys=1ULL<<button;held=button==KEY_M?button:-1;
+  buttons();held=-1;buttons();buttons();
+  assert(!air.remaining(ageSeconds())&&userWake&&maskInfos==(button==KEY_M));
+  restoreExpiredAir();assert(panel=='a'&&draws==2&&stores==0&&currentNotice()==Notice::None);
+  assert(prefs.s["layout"]=="right"&&acks.size()==1);
+ }
+ clean();start();held=KEY_R;buttons();ms+=60;held=-1;buttons();
+ response={200,"full",other,String(64,'c')};assert(fetch());restoreExpiredAir();
+ assert(!request.count("X-Air")&&request["X-Visible"].empty()&&panel=='c'&&draws==2&&acks.back()==other);
+ clean();start();response={200,"full",other,String(64,'c')};assert(fetch());
+ assert(request["X-Air"]==original&&panel=='c'&&draws==2&&stores==1&&acks.back()==other);
+ clean();airAck=409;assert(fetch()&&acks.size()==2&&acks[0]=="air"&&acks[1]==other);
+ assert(panel=='c'&&draws==2&&!request.count("X-Air")&&request["X-Visible"].empty());
+ clean();airAck=503;assert(!fetch()&&panel=='b'&&acks.size()==1);
+ response={200,"right",original,String(64,'a')};
+ assert(fetch()&&request["X-Air"]==original&&panel=='a'&&draws==2&&stores==0);
+ clean();response.card="white";start();response.status=204;assert(fetch()&&request["X-Air"]=="white");
+ clean();start();ms+=895000;response.status=204;response.delay=10000;
+ assert(fetch());restoreExpiredAir();assert(panel=='a'&&draws==2&&stores==0);
+ clean();start();air={};epoch=0;restoreExpiredAir();
+ assert(panel=='a'&&prefs.n["airEnd"]==1);epoch=1800000000;ms+=600000;
+ assert(!ready()&&prefs.n["airEnd"]>1700000000);
+ clean();start();assert(showNotice(Notice::Charge));
+ assert(panel=='d'&&!air.card[0]&&stores==0&&currentNotice()==Notice::Charge);
+ clean();start();LittleFS.slots["/a.frame"]='x';ms+=CARE*1000;
+ restoreExpiredAir();maintainPanel();
+ assert(panel==0x11&&draws==2&&currentNotice()==Notice::None);
+ clean();start();response.status=204;response.hash=String(64,'d');
+ assert(!fetch());restoreExpiredAir();assert(panel=='a'&&draws==2&&acks.size()==1);
+ clean();start();assert(!fetch());assert(acks.size()==1&&draws==1);
+ for(int fault=0;fault<9;fault++){
+  clean();
+  switch(fault){
+    case 0:response.gift="1";break;
+    case 1:response.card="welcome";break;
+    case 2:response.card="123456789abcde!";break;
+    case 3:response.hash=String(64,'z');break;
+    case 4:response.proof=String(64,'z');break;
+    case 5:response.status=204;break;
+    case 6:response.received=FRAME-1;break;
+    case 7:LittleFS.slots["/a.frame"]='x';break;
+    case 8:response.layout="unknown";break;
+  }
+  assert(!fetch()&&acks.empty()&&draws==0&&stores==0);
+ }
+ clean();busyError=true;assert(!fetch()&&acks.empty()&&waitSeconds()==180);
+ restoreExpiredAir();assert(draws==1);ms+=180000;busyError=false;restoreExpiredAir();
+ assert(draws==2&&panel=='a'&&stores==0);
+}
+'''
+        with TemporaryDirectory() as tmp:
+            exe = Path(tmp) / 'air'
+            run(['c++', '-std=c++17', '-I', str(root), '-x', 'c++', '-', '-o', str(exe)],
+                input=code, text=True, check=True)
+            run([exe], check=True)

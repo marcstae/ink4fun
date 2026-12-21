@@ -1,7 +1,7 @@
 'use client'
 
 import {useCallback,useEffect,useRef,useState,type FormEvent} from 'react'
-import {ArrowRight,BookHeart,Check,CircleHelp,Eye,EyeOff,Heart,LoaderCircle,LogOut,Mail,Monitor,PenLine,RefreshCw,X} from 'lucide-react'
+import {ArrowRight,BookHeart,Check,CircleHelp,Eye,EyeOff,Heart,LayoutGrid,LoaderCircle,LogOut,Mail,Monitor,PenLine,RefreshCw,X} from 'lucide-react'
 import Help from '../ui/Help.tsx'
 import Editor from '../ui/Editor.tsx'
 import {HeartGuide} from '../ui/Paper.tsx'
@@ -15,8 +15,8 @@ import {empty} from '../lib/drawing.ts'
 import {addSticker} from '../lib/stickers.ts'
 import {isPerson,sender,recipient,nameOf,other,type Account,type Entry} from '../lib/model.ts'
 
-type Tab='studio'|'library'|'post'|'display'
-const tabs=[{id:'studio',name:'Zeichnen',icon:PenLine},{id:'library',name:'Sticker',icon:BookHeart},{id:'post',name:'Post',icon:Mail},{id:'display',name:'Display',icon:Monitor}] as const
+const tabs=[{id:'studio',name:'Zeichnen',icon:PenLine},{id:'library',name:'Sticker',icon:BookHeart},{id:'post',name:'Post',icon:Mail},{id:'widgets',name:'Widgets',icon:LayoutGrid},{id:'display',name:'Display',icon:Monitor}] as const
+type Tab=(typeof tabs)[number]['id']
 
 function Login({signed,problem}:{signed:()=>Promise<void>;problem:string}){
  const [error,fail]=useState('')
@@ -140,7 +140,7 @@ export default function Home(){
  },[refresh])
  useEffect(()=>{
   if(!account)return
-  const interval=setInterval(()=>{if(!document.hidden)void refresh()},account.phase!==4?3500:tab==='post'||tab==='display'?5000:15000)
+  const interval=setInterval(()=>{if(!document.hidden)void refresh()},account.phase!==4?3500:tab==='studio'||tab==='library'?15000:5000)
   return ()=>clearInterval(interval)
  },[account?.phase,refresh,tab])
  useEffect(()=>{
@@ -189,7 +189,7 @@ export default function Home(){
   {!focus&&<header className="app-header">
    <Logo/>
    {!gift&&<nav aria-label="Navigation">{tabs.map(({id,name,icon:Icon})=>
-    <button key={id} aria-current={tab===id?'page':undefined} onClick={()=>go(id)}><Icon/>{name}</button>
+    <button key={id} aria-label={name} aria-current={tab===id?'page':undefined} onClick={()=>go(id)}><Icon/><span>{name}</span></button>
    )}</nav>}
    <div className="row tight">
     <IconButton label="Hilfe" onClick={help}><CircleHelp/></IconButton>
@@ -199,7 +199,7 @@ export default function Home(){
   {offline&&<div className="offline" role="alert">Keine Verbindung · Entwürfe bleiben lokal. <button onClick={()=>void refresh()} className="link">Erneut versuchen</button></div>}
   {drawing?<Editor key={[account.me,account.phase,version,edit?.id].join('_')} account={account} focus={focus} setFocus={setFocus} edit={edit} done={finish} cancel={()=>go('post')} help={help}/>:
    gift?<Welcome account={account} begin={()=>begin(true)}/>:
-   tab==='display'?<Display account={account} done={finish}/>:
+   tab==='display'||tab==='widgets'?<Display account={account} widgets={tab==='widgets'} editWidgets={()=>go('widgets')} offline={offline} done={finish}/>:
    <Collection key={account.me+tab} account={account} library={tab==='library'} done={finish} copy={openCopy} edit={entry=>{go('studio');setEdit(entry)}}/>}
   {notice&&<div className="toast" role="status">{notice}<IconButton label="Hinweis schliessen" onClick={()=>say('')}><X/></IconButton></div>}
   {dialog==='help'&&<Help account={account} close={close} skip={()=>setDialog('skip')}/>}

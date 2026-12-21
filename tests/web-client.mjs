@@ -36,7 +36,7 @@ export async function snap(page,name){
  assert.ok(overflow<=1,name+' läuft horizontal über')
 }
 export async function state(page){
- const r=await page.request.get(origin+'/api/state')
+ const r=await page.request.get(origin+'/api/state',{headers:{'X-Widget-Catalog':'2'}})
  assert.ok(r.ok());return r.json()
 }
 export async function line(page,points){

@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 584" width="1000" height="584" role="img" aria-labelledby="title desc">
+  <title id="title">ink4fun im Betrieb mit Docker Compose</title>
+  <desc id="desc">Die Pfeile zeigen, wer eine Anfrage startet. Browser und Rahmen rufen die Web-App auf. Nur diese liest und schreibt in PocketBase und ruft externe Daten ab. Für Updates fragt der Rahmen einen getrennten Dienst ab, der die Release-Dateien nur lesen kann.</desc>
+  <style>
+    text {font: 20px system-ui, sans-serif; fill: #39534d}
+    .title {font-size: 25px; font-weight: 700; fill: #163f35}
+    .route {font: 600 18px ui-monospace, monospace}
+    .light {fill: white}
+    .soft {fill: #dcf1e9}
+    .link {fill: none; stroke: #42685d; stroke-width: 2.5; marker-end: url(#tip)}
+  </style>
+  <defs>
+    <marker id="tip" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M1 1L9 5 1 9" fill="none" stroke="#42685d" stroke-width="1.8"/>
+    </marker>
+  </defs>
+  <rect width="1000" height="584" rx="24" fill="#f8f7f2"/>
+  <g fill="#fff" stroke="#ccd7ce" stroke-width="1.6">
+    <rect x="28" y="26" width="300" height="122" rx="17"/>
+    <rect x="350" y="26" width="622" height="122" rx="17"/>
+    <rect x="672" y="218" width="300" height="134" rx="17"/>
+    <rect x="28" y="422" width="300" height="136" rx="17"/>
+    <rect x="350" y="422" width="300" height="136" rx="17"/>
+    <rect x="672" y="422" width="300" height="136" rx="17"/>
+  </g>
+  <rect x="28" y="218" width="622" height="134" rx="17" fill="#174e43"/>
+  <g stroke="#186052" stroke-width="2.6" fill="none" stroke-linejoin="round" stroke-linecap="round">
+    <rect x="52" y="46" width="20" height="30" rx="4"/>
+    <path d="M60 71h4"/>
+    <rect x="374" y="47" width="39" height="28" rx="4"/>
+    <path d="M375 69h37"/>
+    <path d="M394 64c-15-9-3-14 0-8 4-6 15-1 0 8" fill="#c85242" stroke="none"/>
+  </g>
+  <text x="89" y="70" class="title">Browser · PWA</text>
+  <text x="50" y="102">Zeichnen und senden</text>
+  <text x="50" y="129">Entwurf in IndexedDB</text>
+  <text x="429" y="70" class="title">E-Ink-Rahmen · ESP32-S3</text>
+  <text x="374" y="102">Meldet Messwerte, holt das Bild und bestätigt es.</text>
+  <text x="374" y="129">Die letzte Karte bleibt lokal in LittleFS.</text>
+  <path class="link" d="M78 148v62"/>
+  <path class="link" d="M400 148v62"/>
+  <path class="link" d="M722 148v62"/>
+  <text x="95" y="189" class="route">HTTPS · App</text>
+  <text x="417" y="189" class="route">HTTPS · Gerät</text>
+  <text x="739" y="189" class="route">HTTPS · Access</text>
+  <text x="51" y="259" class="title light">web · Next.js</text>
+  <text x="626" y="258" class="route soft" text-anchor="end">:3240</text>
+  <text x="51" y="297" class="light">Prüft den Zugang und lädt die fällige Karte.</text>
+  <text x="51" y="327" class="light">Setzt Bild und Widgets zu 800 × 480 Pixeln zusammen.</text>
+  <text x="694" y="259" class="title">ota · optional</text>
+  <text x="949" y="258" class="route" text-anchor="end">:8188</text>
+  <text x="694" y="297">Prüft den Zugang für</text>
+  <text x="694" y="327">Firmware-Updates.</text>
+  <path class="link" d="M78 352v62"/>
+  <path class="link" d="M400 352v62"/>
+  <path class="link" d="M722 352v62"/>
+  <text x="95" y="393" class="route">HTTP · intern</text>
+  <text x="417" y="393" class="route">HTTPS</text>
+  <text x="739" y="393" class="route">Nur lesen</text>
+  <text x="50" y="464" class="title" style="font-size:23px">db · PocketBase</text>
+  <text x="306" y="463" class="route" text-anchor="end">:8090</text>
+  <text x="50" y="502">Post, Bilder, Einstellungen</text>
+  <text x="50" y="532">SQLite im Volume data</text>
+  <text x="372" y="464" class="title">Externe Quellen</text>
+  <text x="372" y="502">Kalender, Wetter, ÖV</text>
+  <text x="372" y="532">und weitere Dienste</text>
+  <text x="694" y="464" class="title">Release-Verzeichnis</text>
+  <text x="694" y="502">Signiertes Manifest und</text>
+  <text x="694" y="532">verschlüsselte Firmware</text>
+</svg>

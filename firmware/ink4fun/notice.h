@@ -3,7 +3,7 @@
 #include <Fonts/FreeSans12pt7b.h>
 #include <Fonts/FreeSansBold12pt7b.h>
 
-enum class Notice:uint8_t {None,Wifi,Service,Charge};
+enum class Notice:uint8_t {None,Wifi,Service,Charge,Air};
 
 // Compose locally in the native two-pixels-per-byte format, even with no WLAN or clock.
 class NoticePage: public Adafruit_GFX {

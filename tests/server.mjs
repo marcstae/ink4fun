@@ -6,7 +6,7 @@ import {DatabaseSync} from 'node:sqlite'
 import {setTimeout as delay} from 'node:timers/promises'
 import {handle} from '../src/server/api.ts'
 import {nextCheck} from '../src/server/device.ts'
-import {appOrigin,config,sha,unlockCalendar} from '../src/server/security.ts'
+import {appOrigin,config,sha,unlockCalendar,rpc} from '../src/server/security.ts'
 import {sender,recipient,defaults} from '../src/lib/model.ts'
 import sharp from 'sharp'
 import {assetPack,assetPath,includedUploads,preview as pngPreview} from '../src/server/render.ts'
@@ -17,7 +17,7 @@ const access=JSON.parse(readFileSync(process.env.LOVE_DIR+'/access.json'))
 const cookies={}
 const send=async(path,user,body,extra={},expected=200)=>{
  const headers={origin:appOrigin(),'Content-Type':'application/json',...extra}
- if(path==='device')headers.Authorization='Bearer '+access[user].device
+ if(path==='device')headers.Authorization??='Bearer '+access[user].device
  else if(cookies[user])headers.Cookie=cookies[user]
  const req=new Request(appOrigin()+'/api/'+path,{headers,method:body?'POST':'GET',body:body&&JSON.stringify(body)})
  const res=await handle(req,path.split('?')[0].split('/'))
@@ -25,7 +25,7 @@ const send=async(path,user,body,extra={},expected=200)=>{
  return res
 }
 const read=async(...args)=>(await send(...args)).json()
-const state=async who=>read('state',who)
+const state=async who=>read('state',who,null,{'X-Widget-Catalog':'2'})
 const delivery=async who=>{
  const res=await send('device',who)
  const data=Buffer.from(await res.arrayBuffer())
@@ -362,6 +362,68 @@ for(const [owner,opening,second] of [[recipient,freshReply,fromSender],[sender,f
  assert.equal((await delivery(owner)).card.id,second.id)
 }
 console.log('Die erste Karte und ihre Antwort kommen auch bei schneller Folgepost zuerst an')
+{
+ const settings={...defaults,climate:true,climateCoach:false,layout:'both'}
+ const sample={'X-Temperature':'21.4','X-Humidity':'43.2','X-Climate-Age':'26'}
+ assert.equal((await state(sender)).climate,null)
+ assert.equal((await state(recipient)).settings.climateCoach,true)
+ await send('settings',sender,{settings})
+ await send('device',sender,null,{...sample,Authorization:'Bearer '+'a'.repeat(64)},401)
+ const missing=await send('display-preview',sender,{settings})
+ assert.equal(missing.headers.get('X-Widgets'),'climate')
+ assert.equal((await state(sender)).climate,null)
+ const panel=await send('device',sender,null,sample)
+ const own=await state(sender)
+ assert.ok(own.settings.order.includes('climate'))
+ const old=await read('state',sender)
+ assert.ok(!old.settings.order.includes('climate'))
+ await send('settings',sender,{settings:old.settings},{},409)
+ assert.deepEqual((await state(sender)).settings,own.settings)
+ assert.equal(own.climate.temperature,21.4)
+ assert.equal(own.climate.humidity,43.2)
+ assert.equal(own.climate.advice,null)
+ assert.ok(own.climate.dewPoint>8&&own.climate.dewPoint<9)
+ assert.equal(own.device.seen-own.climate.at,26000)
+ assert.ok(!('indoor' in own)&&!('recipient' in own))
+ assert.equal((await state(recipient)).climate,null)
+ const preview=await send('display-preview',sender,{settings})
+ const frame=Buffer.from(await panel.arrayBuffer())
+ assert.equal(panel.headers.get('X-Layout'),'bottom')
+ const rendered=await pngPreview(frame)
+ assert.deepEqual(Buffer.from(await preview.arrayBuffer()),rendered)
+ assert.notDeepEqual(Buffer.from(await missing.arrayBuffer()),rendered)
+ await send('device',sender,{id:panel.headers.get('x-card'),proof:panel.headers.get('x-proof'),hash:sha(frame),wait:0})
+ for(const update of [{},{'X-Temperature':'-5'}, {...sample,'X-Humidity':'NaN'}, {...sample,'X-Temperature':'30','X-Climate-Age':'200'}]){
+  await send('device',sender,null,{...update,'X-Visible':sha(frame)},204)
+  assert.deepEqual((await state(sender)).climate,own.climate)
+ }
+ await send('device',sender,null,{...low,...sample,'X-Temperature':'19.0'},204)
+ assert.deepEqual((await state(sender)).climate,own.climate)
+ await send('settings',recipient,{settings:{...defaults,climateCoach:false}})
+ await send('device',recipient,null,{'X-Temperature':'0.0','X-Humidity':'0'})
+ assert.equal((await state(recipient)).climate.temperature,0)
+ assert.equal((await state(recipient)).climate.dewPoint,null)
+ assert.deepEqual((await state(sender)).climate,own.climate)
+ console.log('SHT40, verspätete Messung, getrennte Raumdaten, Widget, Vorschau und alte Firmware OK')
+}
+{
+ const {card}=await delivery(sender)
+ await send('device',sender,card)
+ const displayed=async()=> (await state(sender)).entries.find(e=>e.id===card.id)
+ const before=await displayed()
+ const air={id:'air',base:card.id,user:sender,hash:sha('coach'),wait:0,started:Date.now()}
+ await send('device',sender,{...card,id:'air'},{},403)
+ await assert.rejects(rpc('ack',{...air,started:Date.now()-900000}),{status:409})
+ await assert.rejects(rpc('ack',{...air,base:'white'}),{status:409})
+ await rpc('ack',air)
+ await rpc('ack',air)
+ assert.deepEqual(await displayed(),{...before,onDisplay:false})
+ await send('device',sender,card)
+ assert.deepEqual(await displayed(),before)
+ await followUp(recipient)
+ await assert.rejects(rpc('ack',air),{status:409})
+ console.log('Lüftcoach, verspätete Quittung, Kartenstatus und neu eingetroffene Post OK')
+}
 await send('logout',sender,{})
 await send('state',sender,null,{},401)
 console.log('Individuelle Einstellungen, Vorschau, Abmeldung und Sitzungswiderruf OK')

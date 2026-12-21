@@ -12,10 +12,12 @@
 #include "schedule.h"
 #include "panel.h"
 #include "power.h"
+#include "climate.h"
 
 SET_LOOP_TASK_STACK_SIZE(20*1024);
 extern "C" bool verifyRollbackLater(){return true;}
 Preferences prefs;
+static RoomClimate climate;
 static esp_timer_handle_t watchdog;
 bool storageReady=false;
 JsonDocument config;
@@ -65,7 +67,7 @@ static bool validConfig(JsonDocument& d){
 }
 static void receiveUsb(JsonDocument& msg){
  String hash=msg["hash"]|"",layout=msg["layout"]|"full";
- if(hash.length()!=64||paused){Serial.println("E2L error");return;}
+ if(hash.length()!=64||layout=="air"||paused){Serial.println("E2L error");return;}
  if(waitSeconds()&&visibleHash()!=hash){Serial.println("E2L wait");return;}
  Buf image(FRAME);
  if(!image.data){Serial.println("E2L error");return;}
@@ -118,7 +120,7 @@ static void processSerial(){
   }else if(cmd=="image")receiveUsb(msg);
   else if(cmd=="panel-check"){
     // A physical test only redraws the current card. Leave room for incoming post.
-    if(powerSource!=1||paused||otaPendingVerify()||changesLeft(ageSeconds())<2){
+    if(powerSource!=1||paused||currentNotice()==Notice::Air||otaPendingVerify()||changesLeft(ageSeconds())<2){
       Serial.println("E2L wait");continue;
     }
     Serial.println(refreshStored()?"E2L shown":"E2L error");
@@ -132,13 +134,13 @@ static void processSerial(){
   }
   else if(cmd=="ota-update"){
    // A physical maintenance command can request an update before the first exchange.
-   if(powerSource!=1||!storageReady||paused||otaPendingVerify()||WiFi.status()!=WL_CONNECTED||time(nullptr)<1700000000){
+   if(powerSource!=1||!storageReady||paused||currentNotice()==Notice::Air||otaPendingVerify()||WiFi.status()!=WL_CONNECTED||time(nullptr)<1700000000){
     Serial.println("E2L wait");continue;
    }
    runUpdate(true);
   }
   else if(cmd=="poll"){userWake=true;nextPoll=0;Serial.println("E2L polling");}
-  else if(cmd=="live"){manualUntil=millis()+3600000;nextPoll=0;Serial.println("E2L live");}
+  else if(cmd=="live"){manualUntil=millis()+3600000;userWake=true;nextPoll=0;Serial.println("E2L live");}
  }
 }
 static void restoreAge(){
@@ -150,7 +152,13 @@ static void restoreAge(){
 }
 static void sleepNow(uint32_t t){
  sleptAt=time(nullptr);
- goSleep(t&&powerSource!=1?batterySleep(sleptAt,t):t);
+ if(t&&powerSource!=1)t=batterySleep(sleptAt,t);
+ // Even a failed poll or a quiet period must not strand the overlay overnight.
+ if(t&&currentNotice()==Notice::Air){
+  if(air.card[0])t=min(t,max<uint32_t>(1,air.remaining(ageSeconds())));
+  else if(waitSeconds())t=min(t,waitSeconds());
+ }
+ goSleep(t);
 }
 static uint32_t quietRemaining(){
  if(powerSource==1||userWake||before(manualUntil)||otaPendingVerify())return 0;
@@ -200,23 +208,45 @@ static bool startRequest(NetworkClientSecure& tls,HTTPClient& http){
  http.addHeader("Authorization","Bearer "+config["key"].as<String>());
  return true;
 }
-static bool confirm(const String& id,const String& hash,const String& proof){
+static int confirm(const String& id,const String& hash,const String& proof){
  NetworkClientSecure tls;HTTPClient http;
- if(!startRequest(tls,http))return false;
+ if(!startRequest(tls,http))return -1;
  JsonDocument doc;doc["id"]=id;doc["hash"]=hash;doc["proof"]=proof;doc["wait"]=waitSeconds();
  String body;serializeJson(doc,body);
  http.addHeader("Content-Type","application/json");
  int result=http.POST(body);http.end();
  Serial.printf("ACK %d\n",result);
- return result==200;
+ return result;
 }
-static bool poll(int& status,bool low){
+static bool canOfferAir(const String& visible){
+ // Reserve a cycle for restoring the card and another for incoming post.
+ if(userWake||before(serialUntil)||maskInfos||failures||!storageReady||otaPendingVerify()||
+    changesLeft(ageSeconds())!=BURST||!AirOverlay::validHash(visible.c_str()))return false;
+ const int64_t now=time(nullptr),end=prefs.getULong64("airEnd",0);
+ if(now<1700000000)return false;
+ if(end&&(end<1700000000||end>now)){prefs.putULong64("airEnd",now);return false;}
+ if(now-end<AirOverlay::pause)return false;
+ const time_t back=now+AirOverlay::duration+REST;
+ return powerSource==1||(powerSource==0&&percent>=20&&percent<=100&&nextAwake(back)==back);
+}
+static void restoreExpiredAir(){
+ if(currentNotice()!=Notice::Air||air.remaining(ageSeconds()))return;
+ air.dismiss();
+ refreshStored();
+}
+static bool requestPage(int& status,bool low,bool& replaced){
  NetworkClientSecure tls;HTTPClient http;
  if(!startRequest(tls,http))return false;
  const char* headers[]={"X-Card","X-Hash","X-Proof","X-Next","X-Layout","X-Gift"};
  http.collectHeaders(headers,6);
- http.addHeader("X-Visible",visibleHash());http.addHeader("X-Power",low?"low":powerMode());
+ const String visible=visibleHash();
+ const bool holding=!low&&currentNotice()==Notice::Air&&air.remaining(ageSeconds());
+ const bool offer=!low&&canOfferAir(visible);
+ if(holding)http.addHeader("X-Air",air.card);
+ else if(offer)http.addHeader("X-Air","ready");
+ http.addHeader("X-Visible",holding?String(air.hash):visible);http.addHeader("X-Power",low?"low":powerMode());
  http.addHeader("X-Battery",String(percent));http.addHeader("X-Firmware",String(FW_VERSION));
+ if(!low)climate.addHeaders(http);
  http.addHeader("X-Wait",String(waitSeconds()));
  if(maskInfos)http.addHeader("X-Full","1");
  status=http.GET();
@@ -225,19 +255,39 @@ static bool poll(int& status,bool low){
  String layout=http.header("X-Layout");bool gift=http.header("X-Gift")!="0";
  long next=http.header("X-Next").toInt();
  nap=(uint32_t)constrain(next,1L,25200L);
- if((status!=200&&status!=204)||card.isEmpty()||hash.length()!=64||proof.length()!=64||next<=0){
+ const bool overlay=layout=="air";
+ const bool ordinary=layout=="full"||layout=="right"||layout=="bottom"||layout=="both";
+ const bool validAir=!gift&&AirOverlay::validCard(card.c_str())&&
+   (status==200?offer&&hash!=visible:holding&&card==air.card&&hash==air.hash);
+ if((status!=200&&status!=204)||(status==204&&holding&&!overlay)||next<=0||
+    !AirOverlay::validHash(hash.c_str())||!AirOverlay::validHash(proof.c_str())||
+    (overlay?!validAir:!ordinary||(!AirOverlay::validCard(card.c_str())&&card!="welcome"))){
+  if(holding&&(status==200||status==204))air.dismiss();
   Serial.printf("Get HTTP %d\n",status);http.end();return false;
  }
  contact=true;
+ climate.sent();
+ if(overlay&&status==204){http.end();return true;}
  if(status==200){
+   if(!overlay)air.dismiss();
    if(waitSeconds()&&hash!=visibleHash()){
     nap=min(nap,waitSeconds());http.end();return true;
    }
    Buf image(FRAME);
+   // Check the actual clean copy before covering it. Reuse the download buffer.
+   if(overlay&&(!image.data||!storedFrame(image.data))){http.end();return false;}
    int received=image.data?http.writeToStream(&image):-1;
    http.end();
-   if(received!=int(FRAME)||image.failed||!displayImage(image.data,hash,layout))return false;
-   if(!confirm(card,hash,proof))return false;
+   if(received!=int(FRAME)||image.failed)return false;
+   if(overlay){
+    if(!displayImage(image.data,hash,layout,true,Notice::Air))return false;
+    air.start(card.c_str(),hash.c_str());
+    int ack=confirm("air",hash,proof);
+    if(ack==409){air.dismiss();replaced=true;}
+    return ack==200;
+   }
+   if(!displayImage(image.data,hash,layout))return false;
+   if(confirm(card,hash,proof)!=200)return false;
  }else{
    http.end();
    if(hash!=visibleHash())return false;
@@ -264,10 +314,18 @@ static bool poll(int& status,bool low){
  }
  return true;
 }
+static bool poll(int& status,bool low){
+ // A new card can arrive during the waveform. Recheck once on the same connection
+ // to Wi-Fi, before any local restoration, sleep or network-error backoff.
+ bool replaced=false;
+ if(requestPage(status,low,replaced))return true;
+ return replaced&&requestPage(status,low,replaced);
+}
 static bool fetchPost(bool low){
  hadWifi=false;
  int count=config["wifi"].size();
  if(!count||!config["host"].as<String>().length())return false;
+ if(!low)climate.sample(); // before radio warm-up, no additional wake or connection
  WiFi.mode(WIFI_STA);
  for(int i=0;i<count;i++){
   int idx=(lastNet+i)%count;
@@ -289,24 +347,28 @@ static bool fetchPost(bool low){
 }
 static uint32_t pressedAt[3]={};
 static bool longPress=false;
+static uint64_t wakeKeys=0;
 static void buttons(){
  int keys[]={KEY_R,KEY_M,KEY_L};
  for(int i=0;i<3;i++){
+  const uint64_t bit=1ULL<<keys[i];
   if(digitalRead(keys[i])==LOW){
    if(!pressedAt[i])pressedAt[i]=millis();
    if(i==0&&!longPress&&millis()-pressedAt[i]>5000){
     longPress=true;
     if(!paused&&blankPanel()){paused=true;prefs.putBool("pause",true);}
    }
-  }else if(pressedAt[i]){
-   if(!longPress&&millis()-pressedAt[i]>35){
+  }else if(pressedAt[i]||(wakeKeys&bit)){
+   // EXT1 records even a key released while the ESP was booting. Consume it once.
+   if(!longPress&&((wakeKeys&bit)||millis()-pressedAt[i]>35)){
      if(paused){paused=false;prefs.putBool("pause",false);}
      if(i==2)manualUntil=millis()+3600000;
      if(i==1)maskInfos=!maskInfos;
+     if(i==0||maskInfos)air.dismiss();
      userWake=true;
      nextPoll=0;
    }
-   pressedAt[i]=0;if(i==0)longPress=false;
+   wakeKeys&=~bit;pressedAt[i]=0;if(i==0)longPress=false;
   }
  }
 }
@@ -326,6 +388,8 @@ void setup(){
  storageReady=LittleFS.begin(first);
  if(first&&storageReady)prefs.putBool("fs",true);
  restoreAge();
+ if(currentNotice()!=Notice::Air||maskInfos||prefs.getBool("uncertain",false)||otaPendingVerify()||time(nullptr)<1700000000)
+  air.dismiss();
  setenv("TZ",TZ_CH,1);tzset();
  paused=prefs.getBool("pause",false);
  if(prefs.isKey("cfg"))deserializeJson(config,prefs.getString("cfg",""));
@@ -333,9 +397,8 @@ void setup(){
  const auto cause=esp_sleep_get_wakeup_cause();
  if(cause==ESP_SLEEP_WAKEUP_EXT1){
    userWake=true;
-   uint64_t wake=esp_sleep_get_ext1_wakeup_status();
+   wakeKeys=esp_sleep_get_ext1_wakeup_status();
    if(paused){paused=false;prefs.putBool("pause",false);}
-   if(wake&(1ULL<<KEY_L))manualUntil=millis()+3600000;
  }
  if(cause==ESP_SLEEP_WAKEUP_UNDEFINED)serialUntil=millis()+(config["key"].is<String>()?30000:300000);
  esp_timer_create_args_t watchdogArgs={};watchdogArgs.callback=&protect;watchdogArgs.name="guard";
@@ -357,6 +420,7 @@ void loop(){
  }
  const bool warned=currentNotice()==Notice::Charge;
  if(inReserve(powerSource==1,percent,warned)&&!otaPendingVerify()){
+  air.dismiss();
   if(before(serialUntil)){delay(30);return;}
   if((!warned||prefs.getBool("uncertain",false))&&percent>0){
    if(waitSeconds()){sleepNow(waitSeconds());return;}
@@ -368,10 +432,13 @@ void loop(){
  if(otaPendingVerify()&&millis()>(150+REST)*1000){esp_ota_mark_app_invalid_rollback_and_reboot();ESP.restart();}
  uint32_t quiet=quietRemaining();
  if(quiet){
+  if(currentNotice()==Notice::Air){air.dismiss();restoreExpiredAir();}
   if(before(serialUntil)){delay(30);return;}
   sleepNow(quiet);return;
  }
- if(!before(nextPoll)&&config["wifi"].size()&&config["host"].as<String>().length()){
+ if(air.card[0]&&!air.remaining(ageSeconds())){air.dismiss();nextPoll=0;}
+ if(!before(nextPoll)&&(!config["wifi"].size()||!config["host"].as<String>().length()))restoreExpiredAir();
+ else if(!before(nextPoll)){
   contact=false;
   bool ok=fetchPost(false);
   userWake=false;
@@ -381,9 +448,14 @@ void loop(){
    uint32_t grace=graceRemaining(outage,time(nullptr));
    if(grace)nap=min(nap,grace);
    else if(waitSeconds())nap=min(nap,waitSeconds());
-   else if(currentNotice()==Notice::None||currentNotice()==Notice::Charge||prefs.getBool("uncertain",false))
+   else if(currentNotice()==Notice::None||currentNotice()==Notice::Charge||currentNotice()==Notice::Air||prefs.getBool("uncertain",false))
     showNotice(hadWifi?Notice::Service:Notice::Wifi);
   }
+  // Prefer fresh post. If the network failed (or the deadline passed during the
+  // request), the clean frame is still available without an Internet connection.
+  restoreExpiredAir();
+  if(uint32_t left=air.remaining(ageSeconds()))nap=min(nap,left);
+  else if(currentNotice()==Notice::Air&&waitSeconds())nap=min(nap,waitSeconds());
   nextPoll=millis()+min<uint32_t>(ok?10U:min(300U,5U<<failures),nap)*1000;
  }
  maintainPanel();

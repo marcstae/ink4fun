@@ -1,17 +1,19 @@
 import {useEffect,useRef,useState,type PointerEvent} from 'react'
-import {ArrowDown,ArrowUp,ArrowUpDown,GripVertical,ChevronLeft,BatteryLow,CalendarDays,CloudSun,Eye,Mountain,BusFront,Newspaper,RefreshCw,Save,Snowflake,CalendarHeart,PawPrint,Telescope,Map,MapPinned,Fuel,MountainSnow,Waves,CableCar,Repeat2,ChevronDown,ChevronRight,WifiOff,Moon,Plug,Radio,BookOpen,Pin,Clock3} from 'lucide-react'
+import {ArrowDown,ArrowUp,ArrowUpDown,GripVertical,ChevronLeft,BatteryLow,Battery,Mail,Images,Download,Thermometer,CalendarDays,CloudSun,Eye,Mountain,BusFront,Newspaper,RefreshCw,Save,Snowflake,CalendarHeart,PawPrint,Telescope,Map,MapPinned,Fuel,MountainSnow,Waves,CableCar,Repeat2,ChevronDown,ChevronRight,WifiOff,Moon,Plug,Radio,BookOpen,Pin,Clock3} from 'lucide-react'
 import {swissTime,widgetTitles,widgetLimit,validFuel,liveContact,type Account,type Settings,type Widget} from '../lib/model.ts'
 import {call,readable,request,message} from '../lib/client.ts'
 import {WidgetOptions,type Stories} from './WidgetOptions.tsx'
 import {Dialog,IconButton} from './common.tsx'
+import {Topic} from './Help.tsx'
+import {RoomClimate,VentilationCoach} from './RoomClimate.tsx'
 
 function SwissCross(){
  return <svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M7 0h6v7h7v6h-7v7H7v-7H0V7h7Z"/></svg>
 }
 const icons={weather:CloudSun,agenda:CalendarDays,news:Newspaper,peak:Mountain,departures:BusFront,snow:Snowflake,
- countdown:CalendarHeart,animal:PawPrint,apod:Telescope,air:Map,trip:MapPinned,fuel:Fuel,votes:SwissCross,avalanche:MountainSnow,water:Waves,ski:CableCar}
+ countdown:CalendarHeart,animal:PawPrint,apod:Telescope,air:Map,trip:MapPinned,fuel:Fuel,votes:SwissCross,avalanche:MountainSnow,water:Waves,ski:CableCar,climate:Thermometer}
 const groups:Record<string,Widget[]>={
- Alltag:['agenda','weather','departures','fuel','votes','news'],
+ Alltag:['agenda','weather','climate','departures','fuel','votes','news'],
  Entdecken:['animal','countdown','peak','trip','apod','air'],
  Draussen:['water','snow','avalanche','ski']
 }
@@ -41,43 +43,82 @@ function DeviceStatus({account}:{account:Account}){
   d.power==='live'?['Live auf Akku',Radio]:
   [d.power==='battery'?'Auf Akku':'Verbunden',Radio]
  const hours=d.runtimeHours
- const remaining=hours!=null&&hours>0?(hours>=48?Math.round(hours/24)+' Tage':hours+' Std.'):''
+ const remaining=hours!=null&&hours>0&&!low&&!overdue&&d.battery>=0?(hours>=48?Math.round(hours/24)+' Tage':hours+' Std.'):''
  const hint=!d.seen?'Display einschalten':low?'USB-C anschliessen':overdue||usb||lastLive||d.battery<0?contact:remaining?'Noch ca. '+remaining:'Laufzeit wird ermittelt'
  const rest=d.seen+d.wait*1000
+ const meter=!!d.seen&&d.battery>=0&&<span className="battery-meter" aria-hidden="true"><span style={{width:d.battery+'%'}}/></span>
+ const next=overdue?'Überfällig':low?'Pausiert':usb||liveContact(d,time)?'Alle 10 Sek.':
+  d.expected>time?'Gegen '+swissTime(d.expected).slice(11)+' Uhr':'Wird erwartet'
+ const detail=!d.seen?'Display einschalten und rechts kurz drücken.':
+  low?'USB-C anschliessen und eine Taste drücken, um das Display zu wecken.':
+  overdue?'Strom und WLAN prüfen, dann rechts kurz drücken.':
+  d.battery<0?'Ladestand unbekannt':usb?remaining?'Auf Akku ca. '+remaining:'Am Kabel angeschlossen':
+  remaining?'Noch ca. '+remaining+' bis zur Ladewarnung':'Laufzeit wird ermittelt'
  return <>
-  <button className={'panel-status'+(low||overdue?' attention':'')} onClick={()=>open(true)} aria-haspopup="dialog">
+  <button className={'panel-status'+(low||overdue?' attention':'')} onClick={()=>open(true)} aria-haspopup="dialog" title="Displaystatus">
    <span className="power-copy"><strong><Glyph/>{mode}</strong><small>{hint}</small></span>
-   {!!d.seen&&d.battery>=0&&<span className="battery-value"><span className="battery-meter" aria-hidden="true"><span style={{width:d.battery+'%'}}/></span>{d.battery} %</span>}
+   {meter&&<span className="battery-value">{meter}{d.battery} %</span>}
    <ChevronRight/>
   </button>
-  {rest>time&&<small role="status">Schonpause bis {swissTime(rest).slice(11)} Uhr</small>}
+  {rest>time&&<small className="panel-pause" role="status"><Clock3/>Schonpause bis {swissTime(rest).slice(11)} Uhr</small>}
   {info&&<Dialog title="Displaystatus" close={()=>open(false)}>
-   <div className="stack status-details">
-    <div><h3>{d.seen?powerLabel(account):mode}</h3>
-     {d.seen>0&&<small>Letzter Kontakt am {readable(d.seen,true)}</small>}
-     {overdue&&<p>Prüfe die Stromversorgung und das WLAN. Mit der rechten Taste startest du einen Abruf.</p>}
-     {low&&<p>Zum Laden anschliessen und einmal eine Taste drücken. Im Tiefschlaf bemerkt das Display das Kabel erst beim Aufwachen.</p>}
+   <div className="status-details">
+    <div className={'power-overview'+(low||overdue?' attention':'')}>
+     {meter||<Glyph/>}
+     <div className="power-copy"><h3>{!d.seen||overdue?mode:powerLabel(account)}</h3><small>{detail}</small></div>
     </div>
-    <div><h3>{remaining?'Ca. '+remaining+' bis zur Ladewarnung':'Akkulaufzeit'}</h3>
-     <p>{remaining?'Die Schätzung folgt deinem bisherigen Verbrauch auf Akku.':low?'Das Display spart jetzt Strom.':'Für eine Schätzung braucht es mindestens einen Tag auf Akku und drei Prozentpunkte Verbrauch.'} Bei etwa 10 % bittet das Display um Strom.</p>
-     <small>Der Ladestand ist aus der Spannung geschätzt. Für die Prognose zählen bis zu 28 Tage. Neuere Werte haben mehr Gewicht.</small>
+    {!!d.seen&&<dl>
+     <div><dt>Letzter Kontakt</dt><dd>{readable(d.seen,overdue)}</dd></div>
+     {overdue&&d.battery>=0&&<div><dt>Letzter Ladestand</dt><dd>Ca. {d.battery} %</dd></div>}
+     <div><dt>Nächster Abruf</dt><dd>{next}</dd></div>
+     {rest>time&&<div><dt>Schonpause</dt><dd>Bis {swissTime(rest).slice(11)} Uhr</dd></div>}
+    </dl>}
+    <div className="help-topics">
+     <Topic icon={Battery} title="Akkulaufzeit">
+      <dl>
+       <div><dt>Ladewarnung</dt><dd>Bei ca. 10 %</dd></div>
+       <div><dt>Erste Schätzung</dt><dd>Nach 24 Std. auf Akku und 3 Prozentpunkten Verbrauch</dd></div>
+      </dl>
+      <p>Der Ladestand ist aus der Spannung geschätzt. Für die Laufzeit zählen die letzten 28 Tage, neuere Werte stärker.</p>
+     </Topic>
+     <Topic icon={Mail} title="Neue Post">
+      <dl>
+       <div><dt>USB oder live</dt><dd>Alle 10 Sek.</dd></div>
+       <div><dt>07–23 Uhr</dt><dd>Alle 30 Min.</dd></div>
+       <div><dt>23–07 Uhr</dt><dd>Bis zu 2 Std.</dd></div>
+       <div><dt>01–05 Uhr</dt><dd>Nachtruhe</dd></div>
+      </dl>
+      <p>Auf Akku startet die linke Taste eine Stunde Live-Empfang. Rechts holst du die Post sofort.</p>
+     </Topic>
+     <Topic icon={Images} title="Bildwechsel">
+      <dl>
+       <div><dt>Direkt nacheinander</dt><dd>Bis zu 3 Bilder</dd></div>
+       <div><dt>Danach</dt><dd>1 Wechsel pro 3 Min. Pause</dd></div>
+      </dl>
+     </Topic>
+     <Topic icon={Download} title="Updates über WLAN">
+      <dl>
+       <div><dt>Auf Akku</dt><dd>Ab 50 %</dd></div>
+       <div><dt>Am Kabel</dt><dd>Ab 30 %</dd></div>
+      </dl>
+      <p>Das Display prüft etwa einmal täglich beim Postabruf auf Updates.</p>
+     </Topic>
     </div>
-    <div><h3>Neue Post</h3><p>Am Kabel etwa alle 10 Sekunden, auf Akku tagsüber alle 30 Minuten. Von 23 bis 07 Uhr alle zwei Stunden, mit Ruhe von 01 bis 05 Uhr. Links startet eine Stunde Live-Empfang.</p></div>
-    <div><h3>Bildwechsel</h3><p>Drei Bilder können direkt nacheinander wechseln. Danach wird alle drei Minuten ein Wechsel frei.</p></div>
-    <div><h3>Updates über WLAN</h3><p>Das Display prüft beim Abrufen der Post etwa einmal täglich auf Updates. Auf Akku ab 50 %, am Kabel ab 30 %. Dafür wacht es nicht extra auf.</p></div>
-    <small>Firmware {d.firmware||'–'}</small>
+    <small className="row between">Firmware <span>{d.firmware||'–'}</span></small>
    </div>
   </Dialog>}
  </>
 }
 const snowCredit=<a href="https://www.slf.ch/" target="_blank" rel="noreferrer">WSL-Institut für Schnee- und Lawinenforschung SLF</a>
-function Credits(){
+function Credits({widgets}:{widgets:boolean}){
  return <details className="credits">
   <summary><BookOpen/>Datenquellen<ChevronDown/></summary>
   <div className="stack small">
-   <small>Wetter und Orte · <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Open-Meteo</a> und <a href="https://www.geonames.org/" target="_blank" rel="noreferrer">GeoNames</a></small>
-   <small>Schneehöhe · {snowCredit}. Messwerte gerundet, Änderung über 24 Stunden berechnet.</small>
-   <small>Wetter, Orte und Schnee · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a></small>
+   {!widgets&&<small>Temperatur und Luftfeuchte misst der Sensor im Rahmen. Daraus wird der Taupunkt berechnet.</small>}
+   <small>{widgets?'Wetter':'Aussenluft für den Lüftcoach'} und Orte · <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Open-Meteo</a> und <a href="https://www.geonames.org/" target="_blank" rel="noreferrer">GeoNames</a></small>
+   {widgets&&<small>Schneehöhe · {snowCredit}. Messwerte gerundet, Änderung über 24 Stunden berechnet.</small>}
+   <small>{widgets?'Wetter, Orte und Schnee':'Wetter und Orte'} · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a></small>
+   {widgets&&<>
    <small>Schlagzeilen · <a href="https://www.srf.ch/news/schweiz" target="_blank" rel="noreferrer">SRF</a></small>
    <small>Fahrplan · <a href="https://transport.opendata.ch/" target="_blank" rel="noreferrer">Opendata.ch und search.ch</a></small>
    <small>Gipfel und Karte · swissNAMES3D und swissBOUNDARIES3D 2026, © <a href="https://www.swisstopo.admin.ch/de/landschaftsmodell-swissnames3d" target="_blank" rel="noreferrer">swisstopo</a></small>
@@ -88,6 +129,7 @@ function Credits(){
    <small>Lawinen · {snowCredit} · <a href="https://pro.slf.ch/" target="_blank" rel="noreferrer">Rückmeldung ans SLF</a></small>
    <small>Skigebiete · <a href="https://snow.myswitzerland.com/schneebericht/" target="_blank" rel="noreferrer">Schweiz Tourismus</a></small>
    <small>Wasser · BAFU Hydrologie via <a href="https://api.existenz.ch/#hydro" target="_blank" rel="noreferrer">Existenz.ch</a></small>
+   </>}
   </div>
  </details>
 }
@@ -168,7 +210,10 @@ function settingsKey(s:Settings){
  return JSON.stringify({...s,layout:s.layout==='full'?'full':'both',order,pinned:order.filter(k=>s.pinned.includes(k))})
 }
 
-export default function Display({account,done}:{account:Account;done:(message:string)=>void}){
+// Both tabs edit the same draft, including an unsaved calendar link and weather location.
+export default function Display({account,widgets,editWidgets,offline,done}:{
+ account:Account;widgets:boolean;editWidgets:()=>void;offline:boolean;done:(message:string)=>void
+}){
  const [s,set]=useState<Settings>(account.settings)
  const [saved,markSaved]=useState(account.settings)
  const autoEnabled=useRef(false)
@@ -179,7 +224,7 @@ export default function Display({account,done}:{account:Account;done:(message:st
  const [visible,setVisible]=useState<Widget[]>([])
  const [calendarIssue,setCalendarIssue]=useState<string|null>(null)
  const [pinStep,pin]=useState<'edit'|'save'|'done'>()
- const [opened,open]=useState<Widget>()
+ const [opened,open]=useState<Widget|'coach'>()
  const [sort,sorting]=useState(false)
  const [editHidden,editSelection]=useState(false)
  const masked=account.device.widgetsHidden
@@ -193,11 +238,14 @@ export default function Display({account,done}:{account:Account;done:(message:st
  const pinned=active.filter(k=>s.pinned.includes(k))
  const shared=s.calendarSource==='shared'
  const dirty=(!shared&&link!==undefined)||settingsKey(s)!==settingsKey(saved)
+ const {climateCoach,latitude,longitude,location,region}=s
+ const canSave=dirty&&(!paused||link===undefined&&settingsKey(s)===settingsKey({...saved,climateCoach,latitude,longitude,location,region}))
  const items=group==='Aktiv'?active:group==='Alle'?s.order:s.order.filter(k=>groups[group].includes(k))
  const summary={weather:s.location,agenda:shared?s.busy?'Unser Kalender · Anonym':'Unser Kalender':s.busy?'Anonyme Anzeige':'Mit Termintiteln',news:'Schweiz',departures:s.station||'Haltestelle wählen',peak:'Ab '+s.location,snow:s.snowStation||'Messstation wählen',
   countdown:s.event||'Ereignis wählen',animal:s.pet==='both'?'Im Wechsel':s.pet==='duck'?'Ente':'Otter',apod:'Astronomie',air:'swisstopo',trip:'Schweiz',
   votes:s.level==='ch'?'Schweiz':s.level==='town'?s.town||'Gemeinde wählen':s.canton,fuel:s.compare?'Mit Fahrtkosten':'Villnachern',
-  avalanche:s.avalancheRegion||'Warnregion wählen',ski:s.resort||'Gebiet wählen',water:s.waterStation||'Messstelle wählen'}
+  avalanche:s.avalancheRegion||'Warnregion wählen',ski:s.resort||'Gebiet wählen',water:s.waterStation||'Messstelle wählen',
+  climate:'Temperatur und Luftfeuchte'}
  const change=(patch:Partial<Settings>)=>{set({...s,...patch});preview('');fail('')}
  // A second device can change the pins while this tab stays open.
  useEffect(()=>{
@@ -208,6 +256,11 @@ export default function Display({account,done}:{account:Account;done:(message:st
  useEffect(()=>{
   editSelection(false);sorting(false);preview('');fail('');pin(undefined)
  },[masked])
+ useEffect(()=>{
+  if(!widgets)sorting(false)
+  open(key=>widgets===(key==='coach')?undefined:key)
+  window.scrollTo(0,0)
+ },[widgets])
  useEffect(()=>{
   if(opened)document.getElementById('widget-'+opened)?.scrollIntoView({block:'nearest'})
  },[opened])
@@ -227,14 +280,15 @@ export default function Display({account,done}:{account:Account;done:(message:st
   if(!checked&&active.length===widgetLimit+1&&autoEnabled.current)smart=autoEnabled.current=false
   pin(undefined)
   change({[key]:checked,pinned:pins,smart})
-  open(checked&&key!=='news'&&key!=='peak'?key:undefined)
+  open(checked&&key!=='news'&&key!=='peak'&&key!=='climate'?key:undefined)
  }
  function missing(key:Widget,text:string){
+  if(!widgets)editWidgets()
   sorting(false);filter('Alle');open(key);fail(text)
   requestAnimationFrame(()=>document.getElementById('widget-'+key)?.scrollIntoView({block:'center'}))
  }
  async function save(sample:boolean,selection?:Widget[]){
-  if(busy||!sample&&(!dirty||paused))return
+  if(busy||!sample&&!canSave)return
   const calendar=shared?undefined:link?.trim()
   if(s.departures&&!isFull&&!s.stationId)return missing('departures','Bitte eine Haltestelle auswählen.')
   if(s.snow&&!isFull&&!s.snowId)return missing('snow','Bitte eine SLF-Messstation auswählen.')
@@ -255,7 +309,7 @@ export default function Display({account,done}:{account:Account;done:(message:st
   try{
    const {consumption,fillLitres,detourKm}=account.settings
    const settings={...s,pinned:selection??pinned,...(validFuel(s)?{}:{consumption,fillLitres,detourKm})}
-   const payload=paused?{settings:{...settings,layout:'full'}}:{settings,calendar}
+   const payload=paused&&sample?{settings:{...settings,layout:'full'}}:{settings,calendar}
    if(sample){
     const response=await request('display-preview',payload)
     const keys=response.headers.get('X-Widgets')?.split(',').map(key=>key.trim())||[]
@@ -267,36 +321,26 @@ export default function Display({account,done}:{account:Account;done:(message:st
     set(settings);markSaved(settings);autoEnabled.current=false
     setLink(undefined);preview('');open(undefined);sorting(false)
     editSelection(false)
-    done(masked?'Gespeichert. Die mittlere Taste blendet deine Widgets wieder ein.':'Dein Display übernimmt die Einstellungen beim nächsten Abruf.')
+    done(paused?'Einstellungen gespeichert.':masked?'Gespeichert. Die mittlere Taste blendet deine Widgets wieder ein.':'Dein Display übernimmt die Einstellungen beim nächsten Abruf.')
    }
   }catch(e){fail(message(e))}finally{lock(false)}
  }
+ const previewButton=<button className="subtle" disabled={busy} onClick={()=>void save(true)}>{busy?<RefreshCw className="spin"/>:<Eye/>}Vorschau</button>
  return <main className="content device-page">
-  <div className="page-title"><h1>Mein Display</h1></div>
+  <div className="page-title">
+   <h1>{widgets?sort?'Reihenfolge':'Widgets':'Mein Display'}</h1>
+   {widgets&&!isFull&&active.length>1&&<button disabled={busy} className="sort subtle" onClick={()=>{sorting(!sort);open(undefined)}}>{sort?<><ChevronLeft/>Alle Widgets</>:<><ArrowUpDown/>Sortieren</>}</button>}
+   {!widgets&&!dirty&&previewButton}
+  </div>
   <div className="display-page">
-   <aside className="display-side">
-    <DeviceStatus account={account}/>
-    <div className="display-actions">
-     {!isFull&&!sort&&overflow&&<button className="auto-jump" onClick={()=>{
-      const toggle=document.getElementById('automatic')
-      toggle?.focus()
-      toggle?.scrollIntoView({block:'center'})
-     }}>
-      <span role="status">{pinned.length===widgetLimit?'Alle Plätze reserviert':s.smart?'Bis zu '+widgetLimit+' von '+active.length+' im Wechsel':'Bis zu '+widgetLimit+' von '+active.length+' nach Priorität'}</span><ChevronDown/>
-     </button>}
-     {error&&!img&&<p role="alert" className="error">{error}</p>}
-     <div className="row buttons">
-      <button className="subtle" disabled={busy} onClick={()=>void save(true)}>{busy?<RefreshCw className="spin"/>:<Eye/>}Vorschau</button>
-      <button className="primary" disabled={busy||paused||!dirty} onClick={()=>void save(false)}><Save/>Speichern</button>
-     </div>
+   {!widgets?<div className="stack">
+    <div className="display-overview">
+     <DeviceStatus account={account}/>
+     <RoomClimate account={account} offline={offline}/>
     </div>
-    <Credits/>
-   </aside>
+    <VentilationCoach account={account} offline={offline} s={s} change={change} busy={busy} expanded={opened==='coach'} toggle={()=>open(opened==='coach'?undefined:'coach')}/>
+   </div>:
    <fieldset disabled={busy} className="display-options" aria-label="Anzeige und Widgets">
-    <div className="row between">
-     <h2>{sort?'Reihenfolge':'Anzeige'}</h2>
-     {!isFull&&active.length>1&&<button className="sort subtle" onClick={()=>{sorting(!sort);open(undefined)}}>{sort?<><ChevronLeft/>Alle Widgets</>:<><ArrowUpDown/>Sortieren</>}</button>}
-    </div>
     {sort?<WidgetOrder items={active} change={keys=>change({order:[...keys,...s.order.filter(k=>!s[k])]})}/>:<>
     <div className="layouts" role="group" aria-label="Anzeige">{(Object.keys(layouts) as (keyof typeof layouts)[]).map(k=><button key={k} aria-pressed={isFull===(k==='full')}
      disabled={paused} onClick={()=>{change({layout:k});open(undefined)}}>
@@ -305,7 +349,7 @@ export default function Display({account,done}:{account:Account;done:(message:st
     {masked?<small className="layout-hint" role="status">Am Display ausgeblendet. Die mittlere Taste zeigt deine Widgets wieder an.
      {paused&&<button className="link" onClick={()=>editSelection(true)}>Auswahl bearbeiten</button>}</small>:
      (isFull||!active.length)&&<small className="layout-hint">{isFull?
-      active.length?'Deine Widgets sind ausgeblendet. Die Auswahl bleibt gespeichert.':'Mit Widgets siehst du neben der Karte zum Beispiel Wetter und Termine.':
+      active.length?'Deine Widgets sind ausgeblendet. Die Auswahl bleibt gespeichert.':'Zeige Wetter oder Raumklima neben der Karte.':
       'Wähle, was neben deiner Karte erscheint.'}</small>}
     {!isFull&&<>
     <div className="chips widget-groups" role="group" aria-label="Widgets filtern">
@@ -317,7 +361,7 @@ export default function Display({account,done}:{account:Account;done:(message:st
      const text=<><span className={'widget-icon '+key}><Glyph/></span><span className="grow">{title}{s[key]&&<small>{summary[key]}{pinned.includes(key)&&<Pin aria-label="Immer anzeigen"/>}</small>}</span></>
      return <div className="widget" id={'widget-'+key} key={key}>
       <div className="row tight">
-       {s[key]?<button className="widget-label grow" aria-label={title+' einstellen'} aria-expanded={expanded} onClick={()=>open(expanded?undefined:key)}>
+       {s[key]&&key!=='climate'?<button className="widget-label grow" aria-label={title+' einstellen'} aria-expanded={expanded} onClick={()=>open(expanded?undefined:key)}>
         {text}<ChevronDown/>
        </button>:<label className="widget-label grow" htmlFor={'toggle-'+key}>{text}</label>}
         <label className="widget-switch"><input id={'toggle-'+key} type="checkbox" aria-label={title} checked={s[key]} onChange={e=>toggle(key,e.target.checked)}/></label>
@@ -340,7 +384,7 @@ export default function Display({account,done}:{account:Account;done:(message:st
      <small id="auto-help" aria-live="polite">{overflow?
       pinned.length===widgetLimit?'Alle Plätze sind reserviert. Unter «Immer anzeigen» kannst du einen freigeben.':
       s.smart?'Es gibt '+widgetLimit+' Plätze für '+active.length+' Widgets. Die Automatik verteilt die freien Plätze.':'Die freien Plätze folgen deiner Reihenfolge.':
-      'Alle haben Platz. Die Automatik wählt erst aus, wenn mehr als vier Widgets verfügbar sind.'}</small>
+      'Alle haben Platz. Ab fünf Widgets wählt die Automatik aus.'}</small>
      {s.smart&&overflow&&pinned.length<widgetLimit&&<details>
       <summary>Was hat bei Platzmangel Vorrang?</summary>
       <ul>
@@ -352,7 +396,22 @@ export default function Display({account,done}:{account:Account;done:(message:st
       <small>Sonst gilt deine Reihenfolge. Gibt es mehr passende Widgets als Plätze, wechselt das letzte täglich.</small>
      </details>}
     </div>}
-   </fieldset>
+   </fieldset>}
+   <Credits key={widgets?'widgets':'display'} widgets={widgets}/>
+   {widgets||dirty?<div className="display-actions">
+    {widgets&&!isFull&&!sort&&overflow&&<button className="auto-jump" onClick={()=>{
+     const toggle=document.getElementById('automatic')
+     toggle?.focus()
+     toggle?.scrollIntoView({block:'center'})
+    }}>
+     <span role="status">{pinned.length===widgetLimit?'Alle Plätze reserviert':s.smart?'Bis zu '+widgetLimit+' von '+active.length+' im Wechsel':'Bis zu '+widgetLimit+' von '+active.length+' nach Priorität'}</span><ChevronDown/>
+    </button>}
+    {error&&!img&&<p role="alert" className="error">{error}</p>}
+    <div className="row buttons">
+     {previewButton}
+     <button className="primary" disabled={busy||!canSave} onClick={()=>void save(false)}><Save/>Speichern</button>
+    </div>
+   </div>:error&&!img&&<p role="alert" className="error">{error}</p>}
   </div>
   {(pinStep==='edit'||pinStep==='save')&&<PinSelection s={{...s,pinned}} save={pinStep==='save'} close={()=>pin(undefined)} apply={pins=>{
    pin('done');change({pinned:pins})
@@ -378,7 +437,7 @@ export default function Display({account,done}:{account:Account;done:(message:st
     {error&&<p role="alert" className="error">{error}</p>}
     <div className="row buttons">
      <button onClick={()=>preview('')}>Zurück</button>
-     {!paused&&<button className="primary" disabled={busy||!dirty} onClick={()=>void save(false)}><Save/>Speichern</button>}
+     {(!paused||canSave)&&<button className="primary" disabled={busy||!canSave} onClick={()=>void save(false)}><Save/>Speichern</button>}
     </div>
    </div>
   </Dialog>}

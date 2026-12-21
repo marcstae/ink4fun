@@ -10,6 +10,8 @@ import {monthGrid,monthText} from './moments.ts'
 import {line,paragraph,width,wrap,leading,type Face} from './typeset.ts'
 import {badge,date,header,rule} from './section.ts'
 import {weatherBox} from './weather.ts'
+import type {Room} from './room.ts'
+import {climateBox} from './climate-tile.ts'
 
 function headline(news:Headline,w:number,h:number,now:number){
  const posted=swissTime(news.date)
@@ -153,6 +155,7 @@ function departures(board:NonNullable<Fields['departures']>,station:string,w:num
 }
 
 function tile(kind:Widget,w:number,h:number,d:Fields,s:Settings,now:number){
+ if(kind==='climate')return climateBox(d.climate,w,h,s.climateCoach)
  if(kind==='weather'&&d.weather)return weatherBox(d.weather,s.location,w,h)
  if(kind==='news'&&d.news)return headline(d.news,w,h,now)
  if(kind==='agenda')return agenda(d.agenda,w,h,now)
@@ -213,18 +216,18 @@ export async function decorate(page:Uint8Array,s:Settings,fields:Fields,now:numb
   }
  }
 }
-export async function displayFrame(pack:Uint8Array|undefined,s:Settings,calendar:string,now:number,wait=false){
+export async function displayFrame(pack:Uint8Array|undefined,s:Settings,calendar:string,now:number,wait=false,room?:Room){
  const create=(layout:Settings['layout'])=>pack?place(pack,layout):new Uint8Array(frameSize).fill(0x11)
  if(displayLayout(s)==='full')return {layout:'full' as const,page:create('full'),visible:[]}
- const {settings,fields}=await widgetPlan(s,calendar,now,wait)
+ const {settings,fields}=await widgetPlan(s,calendar,now,wait,room)
  const layout=displayLayout(settings),page=create(layout)
  if(layout!=='full')await decorate(page,settings,fields,now)
  const calendarIssue=!s.agenda?undefined:!fields.agenda?'unavailable':!fields.agenda.length?'empty':
   !settings.order.includes('agenda')?'capacity':undefined
  return {layout,page,visible:settings.order,calendarIssue}
 }
-export async function displayPreview(s:Settings,calendar:string,data:string){
+export async function displayPreview(s:Settings,calendar:string,data:string,room?:Room){
  const pack=data?decodePack(data):await assetPack('m24')
- const {page,visible,calendarIssue}=await displayFrame(pack,s,calendar,Date.now(),true)
+ const {page,visible,calendarIssue}=await displayFrame(pack,s,calendar,Date.now(),true,room)
  return {png:await preview(page),visible,calendarIssue}
 }

@@ -1,4 +1,5 @@
 import profile from '../../pb/pb_hooks/profile.json' with {type:'json'}
+import type {Climate} from './climate.ts'
 
 export type Person=string & {readonly person:unique symbol}
 export const sender=profile.sender as Person,recipient=profile.recipient as Person
@@ -12,7 +13,8 @@ export type SnowStation={snowId:string;snowStation:string}
 export const widgetTitles={
  weather:'Wetter',agenda:'Kalender',news:'SRF News',departures:'ÖV-Abfahrten',peak:'Gipfel des Tages',snow:'Schneehöhe',
  countdown:'Countdown',animal:'Otter & Ente',apod:'NASA · Bild des Tages',air:'Luftbild von 1946',trip:'Ausflugsidee',
- fuel:'Villoel · Bleifrei 95',votes:'Abstimmungen',ski:'Skigebiet',avalanche:'Lawinenbulletin',water:'Wassertemperatur'
+ fuel:'Villoel · Bleifrei 95',votes:'Abstimmungen',ski:'Skigebiet',avalanche:'Lawinenbulletin',water:'Wassertemperatur',
+ climate:'Raumklima'
 }
 export type Widget=keyof typeof widgetTitles
 export const widgets=Object.keys(widgetTitles) as Widget[]
@@ -28,7 +30,7 @@ export type WaterStation={waterId:string;waterStation:string}
 export type Municipality={townId:string;town:string;canton:string}
 export interface Settings extends Place,Station,SnowStation,Resort,Area,WaterStation,Municipality,Record<Widget,boolean> {
  layout:Layout; busy:boolean; calendarSource:'personal'|'shared'; order:Widget[]
- smart:boolean; pinned:Widget[]
+ smart:boolean; pinned:Widget[]; climateCoach:boolean
  event:string; eventDate:string; symbol:keyof typeof symbols; pet:'otter'|'duck'|'both'
  compare:boolean; detourKm:number; consumption:number; fillLitres:number
  level:'ch'|'canton'|'town'
@@ -38,7 +40,7 @@ export const defaults:Settings={layout:'full',weather:false,news:false,peak:fals
  countdown:false,event:'',eventDate:'',symbol:'heart',animal:false,pet:'both',apod:false,air:false,trip:false,
  fuel:false,compare:false,votes:false,level:'ch',townId:'',town:'',
  ski:false,skiId:'',resort:'',avalanche:false,avalancheId:'',avalancheRegion:'',water:false,waterId:'',waterStation:'',
- smart:false,pinned:[]}
+ climate:false,climateCoach:true,smart:false,pinned:[]}
 export function displayLayout(s:Settings):Layout{
  const keys=s.order.filter(k=>s[k])
  if(!keys.length||s.layout==='full')return 'full'
@@ -54,7 +56,7 @@ export const liveContact=(d:Pick<Device,'power'|'seen'>,now:number)=>d.power==='
 export interface Entry {id:string; author:Person; kind:'post'|'motif'; title:string; category:string; due:number; createdAt:number; shown:number; version:number; planned:boolean; onDisplay?:boolean}
 export interface Account {
  me:Person; phase:number; settings:Settings; calendarSet:boolean; sharedCalendarSet:boolean; device:Device; ready:boolean
- entries:Entry[]; time:number
+ entries:Entry[]; time:number; climate:Climate|null
 }
 // The index is the permanent asset ID. Group by occasion without renumbering the files.
 export const stickerCatalog=profile.stickers.map(([title,category],i)=>({title,category,idx:i+1,id:'m'+(i+1)}))

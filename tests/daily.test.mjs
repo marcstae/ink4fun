@@ -162,7 +162,7 @@ test('every order of up to four widgets tiles the remaining area without overlap
   if(order.length<4)for(const k of widgets)if(!order.includes(k))check([...order,k])
  }
  check([])
- assert.equal(count,47296)
+ assert.equal(count,61489)
 })
 test('settings refuse invalid dates, identifiers, rotations, rules and cost inputs',()=>{
  assert.deepEqual(settingsOf({...defaults}),defaults)

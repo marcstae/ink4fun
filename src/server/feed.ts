@@ -19,7 +19,7 @@ const cache=new Map<string,{value?:unknown;expiry:number;until:number;inflight?:
 export function clearCalendars(){
  for(const key of cache.keys())if(key.startsWith('agenda:'))cache.delete(key)
 }
-export async function cached<T>(key:string,now:number,minutes:number,keep:number,fn:()=>Promise<T>,wait:boolean|'refresh'=true):Promise<T|undefined>{
+export async function cached<T>(key:string,now:number,minutes:number,keep:number,fn:()=>Promise<T>,wait:boolean|'refresh'|'background'=true):Promise<T|undefined>{
  const item=cache.get(key)||{expiry:0,until:0}
  if(!item.inflight&&(wait==='refresh'||item.expiry<=now)){
   // Empty calendars are often still being published. Never serve one as a stale fallback.
@@ -31,7 +31,7 @@ export async function cached<T>(key:string,now:number,minutes:number,keep:number
   cache.set(key,item)
   if(cache.size>56)cache.delete(cache.keys().next().value!)
  }
- if(item.inflight&&(wait||item.until<=now))await item.inflight
+ if(item.inflight&&wait!=='background'&&(wait||item.until<=now))await item.inflight
  if(item.until>now)return item.value as T
 }
 export function searchTerm(value:unknown){

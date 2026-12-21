@@ -137,15 +137,19 @@
 }
 @media(max-height:530px) and (orientation:landscape){
  .app.is-editor:not(.gift,.is-focus){padding-bottom:0}
- .app.is-editor .app-header{height:48px;padding:2px 12px;flex:none}
- .app.is-editor .app-header nav{display:flex;position:static;background:none;border:0;gap:2px;padding:0}
+ .app.is-editor .app-header{height:48px;padding:2px 12px;flex:none;container-type:inline-size}
+ .app.is-editor .app-header nav{display:flex;position:static;background:none;border:0;gap:2px;padding:0;height:auto;container-type:normal}
  .app.is-editor .app-header nav button{display:flex;min-width:44px;padding:4px 9px;flex-direction:row;font-size:.86rem}
  .app.is-editor .brand{font-size:17px}.app.is-editor .brand img{width:30px;height:30px}
  .app.is-editor .avatar{width:37px;min-height:37px;font-size:1.1rem}
+ @container (width < 33rem){
+  .app.is-editor .app-header nav button span{display:none}
+  .app.is-editor .app-header nav button svg{display:block}
+ }
  .studio{display:grid;grid-template-columns:100px minmax(0,1fr) 106px;grid-template-rows:44px minmax(0,1fr) auto;gap:3px;padding:4px 6px max(5px,var(--safe-bottom))}
  .studio-body,.studio .studio-top{display:contents}
  .studio-heading{grid-column:1;grid-row:1;margin:auto}
- .studio-heading h1{font-size:.94rem;letter-spacing:-.02em;text-align:center}
+ .studio-heading h1{font-size:min(.94rem,18px);letter-spacing:-.02em;text-align:center}
  .studio-heading small,.studio-actions button span,.studio-bottom .grow,.studio-bottom span,.studio-bottom small,.toolbox button span,.map,.dot-holder,.studio-bottom>.icon,.studio-top:has(>.icon) .studio-heading{display:none}
  .studio-top>.icon{grid-column:1;grid-row:1}
  .studio-actions{grid-column:3;grid-row:1;justify-content:center;gap:0}
@@ -167,7 +171,7 @@
  .studio .paintbox .sticker-tools{display:grid;grid-template-columns:1fr 1fr;gap:0}
  .studio .paintbox .sticker-tools button{min-width:38px;min-height:40px}
  .studio .studio-bottom{display:flex;flex-wrap:wrap;grid-column:3;grid-row:3;align-items:flex-end;justify-content:center;background:none;padding:0;border:0;gap:3px}
- .studio-bottom .send{font-size:.89rem;min-width:0;padding:7px 10px;width:100%;margin:0;min-height:44px}
+ .studio-bottom .send{font-size:min(.89rem,16px);min-width:0;padding:7px 5px;gap:4px;width:100%;margin:0;min-height:44px}
  .studio-bottom .subtle{min-height:40px;padding:7px 10px}
  .studio .zoom-bar{height:36px}
  .studio .zoom-bar button{min-height:36px;padding:6px 8px;font-size:.82rem}
@@ -183,7 +187,7 @@
  dialog:has(.note-edit){width:690px}
 }
 @media(max-width:760px) and (orientation:landscape) and (max-height:530px){
- .app.is-editor .app-header nav button svg{display:none}
+ .app.is-editor .app-header nav button{padding-inline:5px}
  .app.is-editor .brand>span{display:none}
  .studio{grid-template-columns:92px minmax(0,1fr) 100px;padding-inline:2px}
  .studio .toolbox{padding:2px}

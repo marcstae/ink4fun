@@ -6,11 +6,13 @@ import {type Account,type Device,type Widget,defaults,widgets,widgetLimit,isBuil
 import {block,packSize,valid} from '../lib/panel.ts'
 import {assetPack,assetPath,decodePack,imagePack,includedUploads,preview} from './render.ts'
 import {device,nextCheck} from './device.ts'
+import {airReceipt,airSeconds} from './air.ts'
 import {runtimeHours} from './battery.ts'
 import {stickerPng,uploadedSticker} from './sticker.ts'
 import {calendarLink} from './calendar.ts'
 import {displayPreview} from './widgets.ts'
-import {clearCalendars,places,snowStations,sources,stations} from './sources.ts'
+import {clearCalendars,places,roomStatus,snowStations,sources,stations} from './sources.ts'
+import type {Room} from './room.ts'
 import {municipalities} from './votes.ts'
 import {regions,resorts,waterStations} from './regions.ts'
 
@@ -87,20 +89,31 @@ async function route(req:Request,parts:string[]){
  const session=sessionId(req)
  if(!post){
   if(action==='state'||action==='headlines'){
-   const {batteryLog,recipient,...me}=await rpc<Account&{batteryLog:string;recipient:Receiver}>('state',{session})
+   const {batteryLog,recipient,indoor,...me}=await rpc<Omit<Account,'climate'>&Room&{batteryLog:string;recipient:Receiver}>('state',{session})
    const settings=settingsOf(me.settings)
    if(action==='state'){
     me.entries=me.entries.filter(e=>e.kind!=='motif'||!includedUploads.has(e.id))
     const d=me.device
     d.runtimeHours=runtimeHours(JSON.parse(batteryLog||'[]'),d.battery,me.time)
-    const expected=(r:Receiver)=>r.seen+(r.power==='usb'||liveContact(r,me.time)?10:nextCheck(r.seen,0))*1000
+    const expected=(r:Receiver)=>r.seen+(r.power==='usb'||liveContact(r,me.time)?10:r.ack==='air'?airSeconds:nextCheck(r.seen,0))*1000
     d.expected=expected(d)
+    if(d.ack==='air'){
+     const receipt=airReceipt(me.me,d.hash)
+     if(receipt)d.expected=Math.min(d.expected,receipt.started+airSeconds*1000)
+     if(!receipt||me.time>=receipt.started+airSeconds*1000)d.ack=''
+    }
     const visible=(r:Receiver)=>r.power!=='low'&&me.time<=expected(r)+30*60000?r.ack:''
     const sent=visible(recipient),received=visible(d)
     for(const e of me.entries)if(e.kind==='post')e.onDisplay=!!e.shown&&e.id===(e.author===me.me?sent:received)
     const sharedCalendarSet=!!config().sharedCalendar
     if(sharedCalendarSet&&!me.calendarSet&&!Object.hasOwn(me.settings,'calendarSource'))settings.calendarSource='shared'
-    return Response.json({...me,settings,sharedCalendarSet})
+    const climate=await roomStatus({me:me.me,indoor},settings,me.time)
+    // Open pre-climate PWAs poll this route and try to render every returned widget icon.
+    if(!req.headers.has('X-Widget-Catalog')){
+     settings.order=settings.order.filter(k=>k!=='climate')
+     settings.pinned=settings.pinned.filter(k=>k!=='climate')
+    }
+    return Response.json({...me,settings,sharedCalendarSet,climate})
    }
    const widget=new URL(req.url).searchParams.get('widget')
    const show=(key:Widget)=>widget?widget===key:settings.layout!=='full'&&settings[key]
@@ -127,6 +140,9 @@ async function route(req:Request,parts:string[]){
   }
   if(action==='settings'||action==='display-preview'){
    const q=await json(req)
+   const order=(q.settings as Partial<Account['settings']>|undefined)?.order
+   if(Array.isArray(order)&&order.length===16&&!order.includes('climate'))
+    throw new Problem(409,'Bitte die App neu öffnen. Die Auswahl der Widgets wurde erweitert.')
    const settings=settingsOf(q.settings)
    if(settings.calendarSource==='shared'){
     check(q.calendar===undefined)
@@ -134,8 +150,8 @@ async function route(req:Request,parts:string[]){
    }
    const calendar=q.calendar===undefined?undefined:lockCalendar(calendarLink(q.calendar))
    if(action==='display-preview'){
-     const current=await rpc<{calendar:string;data:string}>('preview',{session})
-     const {png,visible,calendarIssue}=await displayPreview(settings,calendar??current.calendar,current.data)
+     const current=await rpc<Room&{calendar:string;data:string}>('preview',{session})
+     const {png,visible,calendarIssue}=await displayPreview(settings,calendar??current.calendar,current.data,current)
      const image=media(png)
      image.headers.set('X-Widgets',visible.join(','))
      if(calendarIssue)image.headers.set('X-Calendar',calendarIssue)

@@ -25,6 +25,9 @@ function handle(app,q,now){
  const partner=me===sender?recipient:sender
  const person=who=>find('love_people','person={:who}',{who})
  const self=person(me)
+ const indoor=()=>{
+  try{return JSON.parse(self.getString('climate')||'null')}catch{return null}
+ }
  const gift=app.findAllRecords('love_gift')[0]
  // Older installations may still be waiting for a hardware ACK in 1 or 3.
  const stage=gift.getInt('phase')
@@ -44,6 +47,12 @@ function handle(app,q,now){
   return records('love_entries','kind="post" && author={:partner} && due<={:now}',{partner,now},'-due,-planned,-createdAt,-id')[0]
  }
  if(command==='device'){
+  if(q.reading&&q.power!=='low'){
+   const {temperature,humidity,age}=q.reading
+   const at=now-age*1000,last=indoor()
+   if(!last||!Number.isFinite(last.at)||last.at<=at||last.at>now)
+    self.set('climate',JSON.stringify({temperature,humidity,at}))
+  }
   // One reading per hour on battery. A single marker separates discharges at USB power.
   const log=JSON.parse(self.getString('batteryLog')||'[]')
   const minute=Math.floor(now/60000),last=log[log.length-1]
@@ -63,14 +72,22 @@ function handle(app,q,now){
   const id=card?card.id:(phase<4&&me===recipient?'welcome':'white')
   const settings=phase===4?self.getString('settings'):''
   const need=!!card&&q.cached!==id
-  return ok({phase,id,packed:need?payload(card):'',settings,calendar:settings?self.getString('calendar'):'',
+  return ok({phase,id,shown:card?card.getInt('shown'):0,packed:need?payload(card):'',settings,calendar:settings?self.getString('calendar'):'',indoor:indoor(),
     next:next?next.getInt('due'):0,time:now,ack:self.getString('ack'),hash:self.getString('hash')})
  }
  if(command==='ack'){
    const active=current()
-   if(q.id!==(active?active.id:phase<4&&me===recipient?'welcome':'white'))return conflict()
-   if(active&&!active.getInt('shown')){active.set('shown',now);app.save(active)}
-   if(stage===3){gift.set('phase',4);app.save(gift)}
+   const id=active?active.id:phase<4&&me===recipient?'welcome':'white'
+   if(q.id==='air'){
+     // The panel may take half a minute. A new card could already be due.
+     if(stage!==4||q.base!==id||!active||!active.getInt('shown'))return conflict()
+     if(!Number.isSafeInteger(q.started)||q.started>now||now-q.started>=15*60000)return conflict()
+     if(self.getString('ack')!==id&&(self.getString('ack')!=='air'||self.getString('hash')!==q.hash))return conflict()
+   }else{
+     if(q.id!==id)return conflict()
+     if(active&&!active.getInt('shown')){active.set('shown',now);app.save(active)}
+     if(stage===3){gift.set('phase',4);app.save(gift)}
+   }
    self.set('ack',q.id);self.set('hash',q.hash);self.set('seen',now);self.set('wait',q.wait);app.save(self)
    return ok()
  }
@@ -83,7 +100,7 @@ function handle(app,q,now){
    const active=[gift.getString('first'),gift.getString('reply')]
    const entries=records('love_entries',where,{me,now},'-due,-id',0).filter(r=>phase===4||active.includes(r.id)).map(view)
    const {ack,seen,power}=device(person(partner))
-   return ok({me,phase,time:now,ready,entries,recipient:{ack,seen,power},
+   return ok({me,phase,time:now,ready,entries,recipient:{ack,seen,power},indoor:indoor(),
     device:{...device(self),widgetsHidden:self.getBool('widgetsHidden')},batteryLog:self.getString('batteryLog'),
     calendarSet:!!self.getString('calendar'),settings:JSON.parse(self.getString('settings')||'{}')})
  }
@@ -96,7 +113,7 @@ function handle(app,q,now){
  }
  if(command==='preview'){
    const card=current()
-   return ok({calendar:self.getString('calendar'),data:card?payload(card):''})
+   return ok({calendar:self.getString('calendar'),data:card?payload(card):'',me,indoor:indoor()})
  }
  if(command==='settings'){
    if(q.previousPins){

@@ -3,22 +3,22 @@ import {header,rule} from './section.ts'
 import type {Weather} from './sources.ts'
 
 function icon(code:number,night:boolean,x:number,y:number,size:number){
- const clear=code<=1,cloud=code!==0
+ const cloud=code!==0
  let body=''
- if(clear||code===2){
+ if(code<=2){
   const sky=night?'<path d="M32 7a14 14 0 1 0 9 21A15 15 0 0 1 32 7Z" fill="yellow" stroke="black"/>':
-   '<circle cx="26" cy="26" r="14" fill="yellow" stroke="black"/><path d="M26 1v6m0 38v6M1 26h6m38 0h6M8 8l5 5m26 26l5 5M8 44l5-5m26-26l5-5" stroke="black"/>'
-  body+=cloud?'<g transform="scale(.8)">'+sky+'</g>':sky
+   '<circle cx="26" cy="26" r="14" fill="yellow" stroke="black"/><path d="M26 2v5m0 38v5M2 26h5m38 0h5M8 8l5 5m26 26l5 5M8 44l5-5m26-26l5-5" stroke="black"/>'
+  body+=cloud?'<g transform="translate(1 1) scale(.72)">'+sky+'</g>':sky
  }
  if(cloud){
-  const dy=code<=3?7:0
-  body+='<path transform="translate(0 '+dy+')" d="M12 32a9 9 0 1 1 2-18 13 13 0 0 1 25 4 7 7 0 1 1 0 14Z" fill="white" stroke="black"/>'
+  const pos=code===1?'translate(13 21) scale(.78)':code===2?'translate(0 13)':code===3?'translate(0 8)':'translate(0 0)'
+  body+='<path transform="'+pos+'" d="M12 32a9 9 0 0 1 0-18C16 -1 36 0 39 16H40a8 8 0 0 1 0 16Z" fill="white" stroke="black"/>'
   if(code===45||code===48)body+='<path d="M4 39h31m-20 7h31" stroke="blue"/>'
   else if(code>=95)body+='<path d="M25 22l-9 17h10l-3 11 13-19h-9l4-9Z" fill="yellow" stroke="black" stroke-width="2"/>'
-  else if((code>=68&&code<=77)||code===85||code===86)body+='<path d="M12 37v12m-5-9 10 6m0-6-10 6m30-9v12m-5-9 10 6m0-6-10 6" stroke="blue" stroke-width="2.5"/>'
+  else if((code>=68&&code<=77)||code===85||code===86)body+='<path d="M14 36v14m-6-11 12 7m0-7-12 7m30-10v14m-6-11 12 7m0-7-12 7" stroke="blue" stroke-width="2.1"/>'
   else if(code>=51)body+='<path d="M15 39l-4 9m16-9-4 9m16-9-4 9" stroke="blue" stroke-width="4"/>'
  }
- return '<g transform="translate('+x+','+y+') scale('+size/52+')" stroke-width="'+Math.max(2.3,86/size)+'" stroke-linecap="round" stroke-linejoin="round" fill="none">'+body+'</g>'
+ return '<g transform="translate('+Math.round(x)+','+Math.round(y)+') scale('+size/52+')" stroke-width="'+Math.max(2.7,94/size)+'" stroke-linecap="round" stroke-linejoin="round" fill="none">'+body+'</g>'
 }
 type Day=Weather['days'][number]
 const weekday=(d:Day)=>['So','Mo','Di','Mi','Do','Fr','Sa'][new Date(d.date).getUTCDay()]
@@ -30,7 +30,8 @@ function range(d:Day,x:number,y:number,w:number){
 function windRain(a:Weather,x:number,y:number,w:number){
  const dx=Math.round(w*.43)
  const rain=a.days[0].rain+' %',wind=a.wind+' km/h'
- return '<g transform="translate('+x+' '+y+')"><path d="M7 0Q-5 15 7 15Q19 15 7 0" fill="blue"/>'+
+ return '<g transform="translate('+x+' '+y+')"><path d="M0 8Q1 1 8 1Q15 1 16 8Q14 6 11 8Q8 6 5 8Q2 6 0 8Z" fill="blue"/>'+
+  '<path d="M8 1v12a2 2 0 0 1-4 0" fill="none" stroke="blue" stroke-width="2" stroke-linecap="round"/>'+
   '<path transform="translate('+dx+' 0)" d="M0 5h11a2 2 0 1 0-2-2 M0 8h17 M1 11h10a2 2 0 1 1-2 2" stroke="black" stroke-width="2" fill="none"/></g>'+
   line(x+19,y+3,dx-21,rain,width(rain,'strong')<=dx-21?'strong':'label')+
   line(x+dx+23,y+3,w-dx-23,wind,width(wind,'strong')<=w-dx-23?'strong':'label')

@@ -104,9 +104,12 @@ export function settingsOf(input:unknown):Settings{
  if(Array.isArray(s.order)&&s.order.length===6&&widgets.slice(0,6).every(k=>s.order.includes(k))&&widgets.slice(6).every(k=>!s[k])){
   s.order=[...s.order,...widgets.slice(6)]
  }
+ if(Array.isArray(s.order)&&s.order.length===widgets.length-1&&!s.order.includes('climate')&&!s.climate){
+  s.order=[...s.order,'climate']
+ }
  check(['full','bottom','both','right'].includes(s.layout))
  check(s.calendarSource==='personal'||s.calendarSource==='shared')
- check([...widgets.map(k=>s[k]),s.busy,s.smart].every(v=>typeof v==='boolean'))
+ check([...widgets.map(k=>s[k]),s.busy,s.smart,s.climateCoach].every(v=>typeof v==='boolean'))
  check(Number.isFinite(s.latitude)&&Math.abs(s.latitude)<=90&&Number.isFinite(s.longitude)&&Math.abs(s.longitude)<=180)
  check(typeof s.location==='string'&&s.location.length<=60&&!!s.location.trim())
  check(typeof s.region==='string'&&s.region.length<=90&&typeof s.station==='string'&&s.station.length<=100)
@@ -140,7 +143,7 @@ export function settingsOf(input:unknown):Settings{
   check(!required||s.layout==='full'||(id&&label.trim()),'Bitte einen Eintrag aus der Suche auswählen.')
  }
  const normalized=Object.fromEntries(Object.keys(defaults).map(k=>[k,s[k as keyof Settings]])) as unknown as Settings
- check(JSON.stringify(normalized).length<=2000,'Die Bezeichnungen sind zu lang. Bitte den Namen des Countdowns kürzen.')
+ check(JSON.stringify(normalized).length<=2400,'Die Bezeichnungen sind zu lang. Bitte den Namen des Countdowns kürzen.')
  return normalized
 }
 export async function json(req:Request,max=8192):Promise<Record<string,unknown>>{

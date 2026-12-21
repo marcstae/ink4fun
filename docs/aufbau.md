@@ -1,6 +1,6 @@
 # Eine eigene Installation
 
-[Zurück zur Übersicht](../README.md)
+[Zurück zur Übersicht](../README.md) · [Architektur und Datenfluss](../README.md#architektur-und-datenfluss)
 
 Eine Installation gehört genau zwei Personen. Beide verwenden dieselbe Web-App, aber jedes Konto hat eine eigene Anmeldung, ein eigenes Display und eigene Widget-Einstellungen. Der Geschenkablauf ist optional.
 
@@ -102,7 +102,7 @@ In der von `setup` angelegten `.private/devices.json` stehen die App-Adresse und
 .venv/bin/python tools/usb.py info "$PORT" "$MAC"
 ```
 
-Nach der Einrichtung den ersten Bildwechsel abwarten. Ein Rahmen zeigt den QR-Code, der andere bleibt weiss. Ein kurzer Druck links schaltet für eine Stunde den Live-Empfang ein. Die mittlere Taste wechselt zwischen Karte und Widgets. Rechts kurz drücken ruft Post ab, etwa fünf Sekunden halten leert und pausiert das Display.
+Nach der Einrichtung den ersten Bildwechsel abwarten. Ein Rahmen zeigt den QR-Code, der andere bleibt weiss. Ein kurzer Druck links schaltet für eine Stunde den Live-Empfang ein. Die mittlere Taste blendet Zusatzinfos aus und wieder ein. Ein kurzer Druck rechts ruft Post ab oder beendet einen Lüfttipp. Etwa fünf Sekunden halten leert und pausiert das Display.
 
 ## 4. Optionale Funkupdates
 
@@ -120,6 +120,18 @@ Das [Release-Werkzeug](../tools/ota_tool.py) prüft das signierte Paket gegen de
 Übertrage aus `releases/` zuerst die neue `fw-<Version>.enc` und zuletzt `manifest.bin` in das gleichnamige Verzeichnis auf dem Server. Starte dort den Dienst mit `docker compose --profile ota up -d --build ota`. Der Container muss die Dateien lesen können. Die Firmware prüft das Update vor dem Wechsel der Startpartition. Der erste erfolgreiche Abgleich mit der App bestätigt die neue Version. Bei einem fehlgeschlagenen Start ist ein Rückfall auf die vorherige Firmware vorgesehen.
 
 Nach dem Geschenkablauf prüft das Gerät bei einem regulären Abruf etwa einmal täglich auf Updates. Auf Akku gilt dafür eine Schwelle von 50 %, am Kabel bei bekanntem Ladestand 30 %. Das Display wacht dafür nicht eigens auf.
+
+### Raumklima und Lüftcoach
+
+Unter **Display** stehen die Messwerte, der Schalter für den standardmässig aktiven Lüftcoach und der gemeinsame Wetterort dieses Rahmens. Unter **Widgets → Mit Widgets → Alltag → Raumklima** lässt sich die Anzeige neben der Karte einschalten. Beide Einstellungen funktionieren unabhängig voneinander. Alle Änderungen mit **Speichern** übernehmen.
+
+Der SHT40 misst Temperatur und Luftfeuchte am Rahmen. Die Firmware liest beide Werte beim regulären Aufwachen vor dem WLAN-Start, im Live-Betrieb höchstens alle fünf Minuten. Sie prüft beide Prüfsummen. Ungültige Messungen lässt sie aus, die Post kommt trotzdem an. Sonne und die Wärme beim Laden können den Messwert am Gerät beeinflussen.
+
+In PocketBase steht nur das letzte gültige Wertepaar pro Rahmen. Der Server berechnet daraus Taupunkt und absolute Feuchte. Für den Lüftcoach nutzt er die Aussenwerte am Wetterort dieses Displays. Die Feuchte an einer kalten Wand ist eine Schätzung mit einem Temperaturfaktor von 0,60. Es gibt keinen Wand- oder CO₂-Sensor. Für die Verlaufskurve hält der Server bis zu zwölf Stunden Messwerte im Arbeitsspeicher. Nach einem Neustart baut sich die Kurve neu auf.
+
+Ein Vollbildtipp kann nach dem Geschenkablauf zwischen 07.00 und 22.45 Uhr beginnen. Die aktuelle Karte muss seit mindestens 30 Minuten bestätigt sein und in den nächsten 20 Minuten darf keine geplante Karte anstehen. Der Rahmen braucht drei freie Bildwechsel und mindestens 20 % Akku oder USB-Strom. Die mittlere Taste blendet Widgets und Vollbildtipps gemeinsam aus. Mit der rechten Taste beendest du den Tipp. Die Karte bleibt für die Rückkehr lokal gespeichert, auch wenn das WLAN ausfällt.
+
+Nach spätestens 15 Minuten kehrt die Karte zurück. Der Rahmen pausiert weitere Vollbildtipps anschliessend drei Stunden. Hat er den Tipp bestätigt, kann das aktive Raumklima-Widget bei der nächsten frischen Messung einen kurzen Hinweis wie «Noch feucht» zeigen. Der Hinweis entfällt, wenn die Empfehlung ausläuft, die Karte oder Einstellung wechselt oder seit Beginn des Tipps drei Stunden vergangen sind. Eine App-Vorschau löst keinen Tipp aus.
 
 ## Entwicklung und Tests
 
@@ -139,6 +151,7 @@ Die [Browsertests](../tests/run.mjs) verwenden temporäre Datenbanken, zwei Brow
 | Eingabe und Entwürfe | [Zeichenfläche](../src/ui/Paper.tsx), [lokale Entwürfe](../src/lib/drafts.ts), [Fotoimport](../src/lib/photo.ts) |
 | Farbe und Schrift | [Dithering](../src/lib/dither.ts), [Bildformat](../src/lib/panel.ts), [Pixelschriften](../src/server/typeset.ts) |
 | Widgets | [Auswahl](../src/lib/visibility.ts), [Datenquellen](../src/server/sources.ts), [Platzierung](../src/server/widgets.ts) |
+| Raumklima | [Sensor](../firmware/ink4fun/climate.h), [Lüftempfehlung](../src/lib/climate.ts), [Widget](../src/server/climate-tile.ts), [Vollbild](../src/server/air.ts) |
 | Versand | [API](../src/server/api.ts), [PocketBase-Transaktionen](../pb/pb_hooks/post.js), [Geräteabruf](../src/server/device.ts) |
 | Display | [Firmware](../firmware/ink4fun/ink4fun.ino), [Ruhezeiten](../firmware/ink4fun/schedule.h), [Warnungen](../firmware/ink4fun/notice.h) |
 

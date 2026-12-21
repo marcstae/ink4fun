@@ -10,13 +10,15 @@ import {votesAt,type VoteInfo} from './votes.ts'
 import {avalancheAt,waterAt,skiAt} from './regions.ts'
 import {eligibleWidgets,todayOrder} from '../lib/visibility.ts'
 import {peaks} from './peaks.ts'
+import {outdoorMean24,validClimate,validTemperature,type Climate,type Outdoor} from '../lib/climate.ts'
+import {climateFor,needsWeather,type Room} from './room.ts'
 
 type Forecast={date:string;code:number;min:number;max:number;rain:number}
-export type Weather={degrees:number;feels:number;wind:number;state:string;code:number;night:boolean;days:Forecast[];time:string}
+export type Weather={degrees:number;feels:number;wind:number;state:string;code:number;night:boolean;days:Forecast[];time:string;outdoor?:Outdoor;hours?:{at:number;temperature:number}[]}
 export type Headline={title:string;link:string;date:number}
 type Departure={time:number;delay:number;line:string;to:string;platform:string}
 type Board={at:number;rows:Departure[]}
-export type Fields={weather?:Weather;news?:Headline;peak?:ReturnType<typeof peakFor>;agenda?:Slot[];departures?:Board;snow?:ReturnType<typeof snowFrom>
+export type Fields={weather?:Weather;climate?:Climate;news?:Headline;peak?:ReturnType<typeof peakFor>;agenda?:Slot[];departures?:Board;snow?:ReturnType<typeof snowFrom>
  apod?:DayImage;air?:DayImage;trip?:ReturnType<typeof tripFor>;votes?:VoteInfo;fuel?:Awaited<ReturnType<typeof fuelAt>>
  avalanche?:Awaited<ReturnType<typeof avalancheAt>>;ski?:Awaited<ReturnType<typeof skiAt>>;water?:Awaited<ReturnType<typeof waterAt>>}
 
@@ -31,11 +33,13 @@ export function newsFrom(xml:string,now:number):Headline {
 }
 const newsFor=async(now:number)=>newsFrom(await load('https://www.srf.ch/news/bnf/rss/1890'),now)
 type ForecastData={
- current:{time:string;temperature_2m:number;apparent_temperature:number;weather_code:number;wind_speed_10m:number;is_day:number}
+ current:{time:string;temperature_2m:number;relative_humidity_2m?:number;precipitation?:number;apparent_temperature:number;weather_code:number;wind_speed_10m:number;is_day:number}
+ hourly?:{time:string[];temperature_2m:number[]}
+ utc_offset_seconds?:number
  daily:{time:string[];weather_code:number[];temperature_2m_max:number[];temperature_2m_min:number[];precipitation_probability_max:number[]}
 }
 const weatherCode=(code:number)=>Number.isInteger(code)&&code>=0&&code<=99
-export function weatherFrom({current,daily}:ForecastData):Weather{
+export function weatherFrom({current,daily,hourly,utc_offset_seconds:offset}:ForecastData):Weather{
  const {temperature_2m,weather_code:code,apparent_temperature,wind_speed_10m,is_day}=current
  check([temperature_2m,apparent_temperature,wind_speed_10m].every(Number.isFinite)&&wind_speed_10m>=0&&weatherCode(code)&&(is_day===0||is_day===1))
  check(typeof current.time==='string'&&validDay(current.time.slice(0,10))&&/^T(?:[01]\d|2[0-3]):[0-5]\d$/.test(current.time.slice(10)))
@@ -48,14 +52,38 @@ export function weatherFrom({current,daily}:ForecastData):Weather{
  })
  check(days.length===4)
  const state=code===0?(is_day?'Sonnig':'Klar'):code===1?'Heiter':code===2?'Wolkig':code===3?'Bedeckt':code<=48?'Nebel':code<=57?'Nieselregen':code<=67?'Regen':code<=77?'Schnee':code<=82?'Schauer':code<95?'Schnee':'Gewitter'
- return {state,code,night:!is_day,degrees:Math.round(temperature_2m),feels:Math.round(apparent_temperature),wind:Math.round(wind_speed_10m),time:current.time.slice(11,16),days}
+ const weather:Weather={state,code,night:!is_day,degrees:Math.round(temperature_2m),feels:Math.round(apparent_temperature),wind:Math.round(wind_speed_10m),time:current.time.slice(11,16),days}
+ const {relative_humidity_2m:humidity,precipitation}=current
+ // Open-Meteo uses a single UTC offset throughout an ISO response, even at the clock change.
+ if(humidity!==undefined&&validClimate(temperature_2m,humidity)&&(offset===3600||offset===7200)){
+  const stamp=(value:string)=>Date.parse(value+'Z')-offset*1000
+  const at=stamp(current.time)
+  const hours=Array.isArray(hourly?.time)&&Array.isArray(hourly.temperature_2m)?
+   hourly.time.map((time,i)=>({at:typeof time==='string'?stamp(time):NaN,temperature:hourly.temperature_2m[i]})):[]
+  if(swissTime(at)===current.time){
+   weather.outdoor={temperature:temperature_2m,humidity,at,wind:wind_speed_10m,precipitation,mean24:outdoorMean24(hours,at)}
+   const future=hours.filter(h=>h.at>at&&h.at<=at+13*3600000&&validTemperature(h.temperature))
+   weather.hours=Array.from(new Map(future.map(h=>[h.at,h])).values()).sort((a,b)=>a.at-b.at)
+  }
+ }
+ return weather
 }
 export async function weatherAt(s:Settings,now=Date.now()){
  const query=new URLSearchParams({latitude:s.latitude.toFixed(3),longitude:s.longitude.toFixed(3),timezone:'Europe/Zurich',forecast_days:'4',
-  current:'temperature_2m,apparent_temperature,weather_code,is_day,wind_speed_10m',daily:'temperature_2m_max,temperature_2m_min,precipitation_probability_max,weather_code'})
+  current:'temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,is_day,wind_speed_10m,precipitation',
+  hourly:'temperature_2m',past_hours:'24',forecast_hours:'24',daily:'temperature_2m_max,temperature_2m_min,precipitation_probability_max,weather_code'})
  const weather=weatherFrom(JSON.parse(await load('https://api.open-meteo.com/v1/forecast?'+query)))
  check(weather.days[0].date===swissTime(now).slice(0,10))
  return weather
+}
+export function forecast(s:Settings,now:number,wait:boolean|'background'){
+ const key='weather:'+swissTime(now).slice(0,10)+':'+s.latitude+','+s.longitude
+ return cached(key,now,30,180,()=>weatherAt(s,now),wait)
+}
+export async function roomStatus(room:Room,s:Settings,now:number){
+ // Opening the app must never wait for a weather service. The next state poll picks up the result.
+ const weather=needsWeather(s,now,room.indoor)?await forecast(s,now,'background'):undefined
+ return climateFor(room,s,now,weather?.outdoor,'state')
 }
 export async function places(value:unknown):Promise<Place[]>{
  check(typeof value==='string'&&value.trim().length>=2&&value.length<=60)
@@ -170,7 +198,7 @@ export function peakFor(day:string,s:Settings){
  return {title,height,canton,e,n,link,km:km<450?km:null,direction}
 }
 
-export async function sources(s:Settings,encrypted:string,now:number,preview=false):Promise<Fields>{
+export async function sources(s:Settings,encrypted:string,now:number,preview=false,room?:Room):Promise<Fields>{
  const wall=swissTime(now),day=wall.slice(0,10)
  const fields:Fields={},jobs:Promise<void>[]=[]
  function add<K extends keyof Fields>(field:K,key:string,minutes:number,keep:number,fn:()=>Promise<Fields[K]>){
@@ -178,7 +206,8 @@ export async function sources(s:Settings,encrypted:string,now:number,preview=fal
   const wait=preview&&field==='agenda'?'refresh':preview||field==='agenda'||field==='ski'
   jobs.push(cached(field+':'+key,now,minutes,keep,fn,wait).then(value=>{if(value!==undefined)fields[field]=value}))
  }
- if(s.weather||s.animal)add('weather',day+':'+s.latitude+','+s.longitude,30,180,()=>weatherAt(s,now))
+ const compare=s.climate&&needsWeather(s,now,room?.indoor)
+ if(s.weather||s.animal||compare)jobs.push(forecast(s,now,preview||compare).then(value=>{if(value)fields.weather=value}))
  if(s.news)add('news','srf',20,720,()=>newsFor(now))
  if(s.peak)fields.peak=peakFor(day,s)
  if(s.departures&&s.stationId)add('departures',s.stationId,10,30,()=>boardAt(s.stationId,now))
@@ -196,6 +225,10 @@ export async function sources(s:Settings,encrypted:string,now:number,preview=fal
   if(calendar)add('agenda',day+':'+sha(calendar)+s.busy,15,45,async()=>readAgenda(await load(calendarLink(unlockCalendar(calendar)),2500000),now,s.busy))
  }
  await Promise.allSettled(jobs)
+ if(s.climate&&room){
+  const climate=climateFor(room,s,now,fields.weather?.outdoor,preview?'preview':'panel')
+  if(climate)fields.climate=climate
+ }
  if(fields.news&&now-fields.news.date>=3*86400000)delete fields.news
  if(fields.snow&&now-fields.snow.time>3*3600000)delete fields.snow
  if(fields.agenda)fields.agenda=fields.agenda.filter(v=>v.until>now).map(v=>
@@ -211,20 +244,21 @@ export function withVisibleWidgets(s:Settings,now:number,data:Fields){
   if(k==='apod'||k==='air')return !!data[k]?.picture
   if(k==='departures')return !!data.departures?.rows.length
   if(k==='agenda')return !!data.agenda?.length
+  if(k==='climate')return !!data.climate&&!data.climate.stale
   return !!data[k]
  })
  // A valid empty calendar or station board is still useful if there is room.
  const order=todayOrder(s,available,now)
  if(order.length===widgetLimit)return {...s,order}
- const spare=candidates.filter(k=>!order.includes(k)&&(k==='agenda'&&data.agenda||k==='departures'&&data.departures))
+ const spare=candidates.filter(k=>!order.includes(k)&&(k==='agenda'&&data.agenda||k==='departures'&&data.departures||k==='climate'))
   .slice(0,widgetLimit-order.length)
  return {...s,order:spare.length?candidates.filter(k=>order.includes(k)||spare.includes(k)):order}
 }
 
-export async function widgetPlan(s:Settings,calendar:string,now:number,preview=false){
+export async function widgetPlan(s:Settings,calendar:string,now:number,preview=false,room?:Room){
  const eligible=eligibleWidgets(s,now)
  const query={...s}
  for(const k of s.order)query[k]=eligible.includes(k)
- const fields=await sources(query,calendar,now,preview)
+ const fields=await sources(query,calendar,now,preview,room)
  return {settings:withVisibleWidgets(s,now,fields),fields}
 }

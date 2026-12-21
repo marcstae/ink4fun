@@ -1,0 +1,251 @@
+import assert from 'node:assert/strict'
+import {button,launch,signIn,state,snap} from './web-client.mjs'
+import {defaults,sender} from '../src/lib/model.ts'
+import {roomClimate} from '../src/lib/climate.ts'
+
+const engine=process.env.ENGINE||'chromium'
+const browser=await launch(engine)
+const page=await signIn(browser,sender,402,874)
+const click=name=>button(page,name).click()
+const check=name=>page.getByRole('checkbox',{name,exact:true})
+const coach=check('Lüftcoach'),save=button(page,'Speichern')
+const status=page.locator('.panel-status'),dialog=page.getByRole('dialog')
+const climate=page.getByRole('region',{name:'Raumklima'})
+const coachPanel=page.locator('#widget-coach'),tip=coachPanel.locator('#advice')
+const fullTip=coachPanel.getByText('Lüfttipp jetzt im Vollbild',{exact:true})
+const at=Date.parse('2026-12-21T11:12:00Z')
+const indoor={temperature:22.4,humidity:72.5,at},outdoor={temperature:4.5,humidity:55,at}
+const device={power:'battery',seen:at,expected:at+1800000,wait:0,battery:72,runtimeHours:120,firmware:'1797353999',widgetsHidden:false}
+const data={...await state(page),phase:4,device,time:at+60000,climate:roomClimate(indoor,outdoor,at),
+ settings:{...defaults,location:'Brugg',region:'Aargau',latitude:47.48,longitude:8.2}}
+const refresh=()=>page.evaluate(()=>window.dispatchEvent(new Event('online')))
+async function capture(name,width,height,target){
+ await page.setViewportSize({width,height})
+ if(target)await target.evaluate(node=>node.scrollIntoView({block:'start'}))
+ else await page.evaluate(()=>window.scrollTo(0,0))
+ await page.mouse.move(1,1)
+ await snap(page,engine+'-climate-'+name)
+ const overflow=await page.locator('.display-overview, .readings>div, .readings dd, #widget-coach, .coach-detail, dialog[open]').evaluateAll(
+  rows=>rows.filter(r=>r.scrollWidth>r.clientWidth+1).map(r=>r.outerHTML.slice(0,90)))
+ assert.deepEqual(overflow,[])
+}
+try{
+ // Simulate telemetry and settings locally. The device and the next suite keep their original state.
+ const writes=[]
+ await page.route('**/api/state',route=>route.fulfill({json:data}))
+ await page.route('**/api/settings',route=>{
+  const body=route.request().postDataJSON()
+  writes.push(body)
+  data.settings=body.settings
+  return route.fulfill({json:{ok:true}})
+ })
+ async function saveDisplay(){
+  const index=writes.length
+  await save.click()
+  await save.waitFor({state:'hidden'})
+  assert.equal(writes.length,index+1)
+  assert.ok(await button(page,'Vorschau').isEnabled())
+  await click('Hinweis schliessen')
+  return writes[index].settings
+ }
+ // A reload hands fetches to WebKit's service worker before Playwright can intercept them.
+ await refresh()
+ await click('Display')
+ await tip.getByText('5 Min. stosslüften').waitFor()
+ assert.ok(await page.getByRole('heading',{name:'Mein Display'}).isVisible())
+ assert.equal(await save.count(),0)
+ assert.equal(await button(page,'Mit Widgets').count(),0)
+ assert.equal(await check('Raumklima').count(),0)
+ assert.equal(await climate.locator('button,input,#widget-coach').count(),0)
+ assert.equal(await coachPanel.getByRole('checkbox').count(),1)
+ assert.ok(await button(coachPanel,'Lüftcoach einstellen').isVisible()&&await coach.isChecked())
+ assert.ok(await fullTip.isHidden())
+ assert.match(await climate.innerText(),/12:12/)
+ assert.deepEqual(await climate.locator('dd').allTextContents(),['22.4 °C','72.5 %','17.2 °C'])
+ assert.ok((await coach.locator('..').boundingBox()).height>=44)
+ await capture('phone',402,874)
+ await coach.uncheck()
+ assert.ok(await save.isEnabled())
+ assert.equal(await tip.innerText(),'Aus')
+ assert.equal(await climate.locator('dd').count(),3)
+ await coach.check()
+ assert.equal(await save.count(),0)
+ // The display acknowledgement is independent of the small widget and the current advice.
+ data.device={...device,ack:'air',seen:data.time-16*60000}
+ await refresh()
+ await fullTip.waitFor()
+ assert.match(await coachPanel.innerText(),/Rechte Taste für 3 Std\. Pause/)
+ await capture('full-tip',320,652)
+ await page.evaluate(()=>window.dispatchEvent(new Event('offline')))
+ await tip.getByText('Keine Verbindung').waitFor()
+ assert.ok(await fullTip.isHidden())
+ await refresh()
+ await fullTip.waitFor()
+ data.device={...device,ack:'air',seen:data.time-16*60000-1}
+ await refresh()
+ await fullTip.waitFor({state:'hidden'})
+ data.device={...device,ack:'air'}
+ await refresh()
+ await fullTip.waitFor()
+ data.device=device
+ await refresh()
+ await fullTip.waitFor({state:'hidden'})
+ await status.click()
+ assert.equal(await dialog.locator('details[open]').count(),0)
+ assert.match(await dialog.innerText(),/5 Tage bis zur Ladewarnung/)
+ assert.match(await dialog.innerText(),/12:42 Uhr/)
+ await capture('displaystatus',320,652)
+ for(const name of ['Akkulaufzeit','Neue Post','Bildwechsel','Updates über WLAN']){
+  const summary=dialog.locator('summary').filter({hasText:name})
+  assert.ok((await summary.boundingBox()).height>=44)
+  await summary.click()
+  assert.equal(await dialog.locator('details[open]').count(),1)
+ }
+ await page.keyboard.press('Escape')
+ await dialog.waitFor({state:'hidden'})
+ await click('Lüftcoach einstellen')
+ const controls=coachPanel.locator('.coach-screen')
+ assert.match(await controls.innerText(),/15 Min\. über der Karte, auch ohne Widget\. Neue Post geht vor/)
+ assert.match(await controls.innerText(),/Tipp ausblenden und 3 Std\. pausieren/)
+ assert.match(await controls.innerText(),/Widgets und Lüfttipps ausblenden/)
+ assert.match(await coachPanel.innerText(),/14.4 g\/m³/)
+ assert.match(await coachPanel.innerText(),/3.6 g\/m³/)
+ await capture('narrow',320,652,climate)
+ await capture('controls',320,652,controls)
+ await page.evaluate(()=>document.documentElement.style.fontSize='200%')
+ await capture('large-type',320,652,climate)
+ assert.ok(await page.locator('.app-header nav button,.page-title button,.display-actions button').evaluateAll(
+  buttons=>buttons.every(b=>b.scrollWidth<=b.clientWidth+1&&b.scrollHeight<=b.clientHeight+1)))
+ for(const width of [741,768,820]){
+  await page.setViewportSize({width,height:1024})
+  assert.ok(await page.locator('.app-header').evaluate(header=>
+   document.documentElement.scrollWidth<=innerWidth&&header.querySelector('.avatar').getBoundingClientRect().right<=innerWidth))
+ }
+ await page.evaluate(()=>document.documentElement.style.removeProperty('font-size'))
+ await capture('coach',430,932)
+ const place=page.getByRole('searchbox',{name:'Ort oder PLZ'})
+ await page.route('**/api/places',route=>route.fulfill({json:[{location:'Baden',region:'Aargau',latitude:47.47,longitude:8.31}]}))
+ await place.fill('Baden')
+ await click('Ort suchen')
+ await click('Baden · Aargau')
+ assert.match(await tip.innerText(),/nach dem Speichern/)
+ assert.ok(await coachPanel.getByRole('table').isHidden()&&await save.isEnabled())
+ await click('Widgets')
+ assert.ok(await climate.isHidden()&&await status.isHidden()&&await coachPanel.isHidden())
+ assert.equal(await coach.count(),0)
+ await click('Mit Widgets')
+ await click('Alltag')
+ await check('Wetter').check()
+ assert.equal(await place.inputValue(),'Baden · Aargau')
+ await check('Wetter').uncheck()
+ await check('Raumklima').check()
+ const climateRow=page.locator('#widget-climate')
+ assert.equal(await climateRow.getByRole('button').count(),0)
+ assert.doesNotMatch(await climateRow.innerText(),/Lüftcoach/)
+ assert.equal(await coach.count(),0)
+ // An incomplete widget must return to its field without writing any settings.
+ await check('ÖV-Abfahrten').check()
+ await click('Display')
+ assert.ok(await place.isHidden()&&await coach.isChecked())
+ await save.click()
+ await page.getByText('Bitte eine Haltestelle auswählen.').waitFor()
+ assert.equal(await button(page,'Widgets').getAttribute('aria-current'),'page')
+ assert.ok(await page.getByRole('searchbox',{name:'Haltestelle'}).isVisible())
+ assert.ok(await check('Raumklima').isChecked())
+ assert.equal(writes.length,0)
+ await check('ÖV-Abfahrten').uncheck()
+ await click('Display')
+ await click('Lüftcoach einstellen')
+ assert.equal(await place.inputValue(),'Baden · Aargau')
+ await coach.uncheck()
+ assert.equal(await tip.innerText(),'Aus')
+ const selected=await saveDisplay()
+ assert.equal(selected.location,'Baden')
+ assert.ok(selected.climate&&!selected.weather&&!selected.climateCoach)
+ await capture('tablet',768,1024)
+ data.device={...device,widgetsHidden:true}
+ await refresh()
+ await click('Widgets')
+ await button(page,'Auswahl bearbeiten').waitFor()
+ await click('Display')
+ await click('Lüftcoach einstellen')
+ assert.match(await controls.innerText(),/Widgets und Lüfttipps wieder anzeigen/)
+ await coach.check()
+ assert.deepEqual(await saveDisplay(),{...selected,climateCoach:true})
+ data.device=device
+ await refresh()
+ await click('Widgets')
+ await check('Raumklima').waitFor()
+ assert.ok(await check('Raumklima').isChecked())
+ await click('Aktiv 1')
+ await climateRow.locator('label.widget-label').tap()
+ await button(page,'Aktiv 0').waitFor()
+ await click('Display')
+ assert.ok(await coach.isChecked())
+ await tip.getByText('5 Min. stosslüften').waitFor()
+ assert.deepEqual(await saveDisplay(),{...selected,climate:false,climateCoach:true})
+ await capture('desktop',1220,882)
+ await page.evaluate(()=>window.dispatchEvent(new Event('offline')))
+ await tip.getByText('Keine Verbindung').waitFor()
+ data.climate=roomClimate(indoor,null,at)
+ await refresh()
+ await tip.getByText('Wartet auf Wetterdaten').waitFor()
+ data.climate=roomClimate({...indoor,humidity:42},outdoor,at)
+ await refresh()
+ await tip.getByText('Kein Lüfttipp').waitFor()
+ data.climate=roomClimate({...indoor,temperature:28,humidity:44},outdoor,at)
+ await refresh()
+ await tip.getByText(/querlüften/).waitFor()
+ data.climate=roomClimate({...indoor,temperature:60,humidity:100},{...outdoor,temperature:-40,humidity:100,precipitation:2},at)
+ data.device={...device,battery:100}
+ await refresh()
+ await coachPanel.locator('.lucide-cloud-rain').waitFor()
+ assert.deepEqual(await climate.locator('dd').allTextContents(),['60.0 °C','100 %','60.0 °C'])
+ await click('Lüftcoach einstellen')
+ await capture('extreme',320,652,climate)
+ assert.match(await coachPanel.innerText(),/Niederschlag/)
+ await click('Lüftcoach einstellen')
+ const configured=data.settings
+ data.settings={...configured,location:''}
+ await refresh()
+ await tip.getByText('Wetterort wählen').waitFor()
+ data.settings=configured
+ data.climate=roomClimate({...indoor,temperature:-40,humidity:0,at:at-3600000},null,data.time)
+ data.device={...device,power:'low',battery:0,runtimeHours:0}
+ await refresh()
+ await tip.getByText(/Wartet auf neue Messung/).waitFor()
+ assert.deepEqual(await climate.locator('dd').allTextContents(),['-40.0 °C','0 %','– °C'])
+ await capture('stale',320,652)
+ await status.click()
+ assert.match(await dialog.innerText(),/USB-C anschliessen/)
+ assert.doesNotMatch(await dialog.innerText(),/5 Tage/)
+ await button(dialog,'Schliessen').click()
+ data.device={...device,seen:at-7200000,expected:at-5400000}
+ await refresh()
+ await status.getByText('Kein Kontakt',{exact:true}).waitFor()
+ await status.click()
+ assert.match(await dialog.innerText(),/Überfällig/)
+ assert.doesNotMatch(await dialog.innerText(),/5 Tage/)
+ await button(dialog,'Schliessen').click()
+ data.climate=null
+ data.time=Date.parse('2026-12-22T00:07:00Z')
+ data.device={...device,seen:data.time-60000,wait:180,expected:Date.parse('2026-12-22T04:00:00Z')}
+ await refresh()
+ await status.getByText('Ruhe bis 05:00').waitFor()
+ await page.getByText('Schonpause bis 01:09 Uhr').waitFor()
+ await status.click()
+ assert.match(await dialog.innerText(),/05:00 Uhr/)
+ await dialog.locator('summary').filter({hasText:'Neue Post'}).click()
+ await capture('night',390,844)
+ await button(dialog,'Schliessen').click()
+ data.device={...device,seen:0,battery:-1}
+ await refresh()
+ await climate.getByText('Noch keine Messung').waitFor()
+ await status.getByText('Noch kein Kontakt').waitFor()
+ assert.doesNotMatch(await climate.innerText()+await coachPanel.innerText(),/NaN|Infinity|stosslüften|querlüften/)
+ assert.deepEqual(page.errors,[])
+ console.log(engine,'· Raumklima und Lüftcoach unabhängig, Entwurf und Validierung beim Tabwechsel, Wetterort, ausgeblendete Widgets, leere und alte Messwerte, Displaystatus OK')
+}catch(error){
+ await page.screenshot({path:'.build/'+engine+'-climate-failed.png'})
+ throw error
+}finally{await browser.close()}

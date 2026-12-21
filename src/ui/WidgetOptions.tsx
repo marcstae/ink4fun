@@ -26,7 +26,7 @@ function choiceName(p:Choice){
  return placeName(p)
 }
 const placeName=(p:Place)=>[p.location,p.region].filter(Boolean).join(' · ')
-function Lookup({settings,kind,choose}:{settings:Settings;kind:keyof typeof searches;choose:(choice:Choice)=>void}){
+export function Lookup({settings,kind,choose}:{settings:Settings;kind:keyof typeof searches;choose:(choice:Choice)=>void}){
  const [endpoint,label,subject]=searches[kind]
  const current={weather:placeName(settings),departures:settings.station,snow:settings.snowStation,water:settings.waterStation,
   votes:settings.town?settings.town+' · '+settings.canton:'',avalanche:settings.avalancheRegion,ski:settings.resort}[kind]
@@ -126,7 +126,7 @@ export function WidgetOptions({kind,s,change,now,stories,calendarSet,sharedCalen
   {kind==='animal'&&<label className="category-field">Illustration<select value={s.pet} onChange={e=>change({pet:e.target.value as Settings['pet']})}>
     <option value="both">Otter und Ente im Wechsel</option><option value="otter">Otter des Tages</option><option value="duck">Ente des Tages</option>
   </select><ChevronDown aria-hidden="true"/></label>}
-  {['animal','peak'].includes(kind)&&<><small>Gemeinsamer Wetterort · {placeName(s)}</small><Lookup settings={s} kind="weather" choose={change}/></>}
+  {['animal','peak'].includes(kind)&&<><small>Wetterort für dieses Display</small><Lookup settings={s} kind="weather" choose={change}/></>}
   {kind==='air'&&<small>Ein anderer Schweizer Ort aus dem Luftbildmosaik von 1946. © swisstopo</small>}
   {kind==='trip'&&<>
    {stories.trip&&<div><strong>{stories.trip.title} · {stories.trip.canton}</strong><p>{stories.trip.detail}</p></div>}

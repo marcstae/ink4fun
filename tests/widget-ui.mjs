@@ -49,8 +49,8 @@ try{
  await button(dialog,'Schliessen').click()
  await click('Display')
  const submit=button(page,'Speichern')
- assert.ok(await submit.isDisabled())
- await dock()
+ assert.equal(await submit.count(),0)
+ assert.ok(await button(page,'Vorschau').isEnabled())
  const live=await state(page),status=page.locator('.panel-status')
  live.sharedCalendarSet=true
  await page.route('**/api/state',route=>route.fulfill({json:live}))
@@ -58,7 +58,7 @@ try{
   Object.assign(live.device,{power:'live',seen:live.time-age,expected:live.time+10000,battery:72,runtimeHours:120})
   await page.evaluate(()=>window.dispatchEvent(new Event('online')))
   await status.getByText(label,{exact:true}).waitFor()
-  assert.ok(await submit.isDisabled())
+  assert.equal(await submit.count(),0)
   if(age===90000){
    assert.match(await status.innerText(),/Kontakt vor 1 Min/)
    await status.click()
@@ -67,6 +67,10 @@ try{
   }
  }
  console.log('Live-Anzeige während des Bildwechsels, nach Funkstille und nach dem nächsten Kontakt OK')
+ await click('Widgets')
+ assert.ok(await status.isHidden()&&await submit.isDisabled())
+ assert.ok(await button(page,'Vorschau').isEnabled())
+ await dock()
  await click('Mit Widgets')
  assert.ok(await submit.isEnabled())
  await click('Vollbild')
@@ -75,7 +79,7 @@ try{
  assert.equal(await button(page,'Mit Widgets').getAttribute('aria-pressed'),'true')
  assert.equal(await button(page,'Vollbild').getAttribute('aria-pressed'),'false')
  assert.equal(await page.locator('.widget-list .widget-switch').count(),widgets.length)
- assert.equal(widgets.length,16)
+ assert.equal(widgets.length,17)
  for(const name of ['Abfallkalender','Wetterwarnungen'])assert.equal(await check(name).count(),0)
  assert.ok(await page.locator('.widget-icon.votes svg[viewBox="0 0 20 20"]').isVisible())
  const iconColor=key=>page.locator('.widget-icon.'+key).evaluate(el=>getComputedStyle(el).color)
@@ -93,10 +97,14 @@ try{
  await source.fill(draft)
  await click('Unser Kalender')
  assert.ok(await source.isHidden())
+ // Preview the widget draft from Display, then resume editing the private link.
+ await click('Display')
+ assert.ok(await submit.isEnabled()&&await check('Kalender').isHidden())
  const previews=[]
  await page.route('**/api/display-preview',route=>{
   const payload=route.request().postDataJSON()
   assert.equal(payload.calendar,undefined)
+  assert.ok(payload.settings.agenda&&payload.settings.peak)
   assert.equal(payload.settings.calendarSource,'shared')
   previews.push(payload.settings)
   const issue=['empty','unavailable'][previews.length-1]
@@ -114,6 +122,10 @@ try{
  assert.deepEqual(previews.map(v=>v.pinned),[['agenda'],['agenda'],['agenda']])
  await button(dialog,'Zurück').click()
  await page.unroute('**/api/display-preview')
+ await click('Widgets')
+ assert.ok(await check('Kalender').isChecked()&&await check('Gipfel des Tages').isChecked())
+ assert.ok(await button(page,'Eigener Link').isHidden())
+ await click('Kalender einstellen')
  await click('Eigener Link')
  assert.equal(await source.inputValue(),draft)
  await page.unroute('**/api/state')
@@ -228,7 +240,7 @@ try{
  assert.ok(!('when' in s)&&!('rotate' in s))
  assert.deepEqual([s.layout,s.eventDate,s.symbol,s.pet,s.consumption,s.level,s.townId],['both',target,'plane','duck',6.7,'town','4021'])
  await page.setViewportSize({width:1220,height:882})
- await page.reload();await click('Display');await click('Countdown einstellen')
+ await page.reload();await click('Widgets');await click('Countdown einstellen')
  assert.ok(await submit.isDisabled())
  await page.locator('.pin-summary').click()
  assert.ok(await fixed('Countdown').isChecked())

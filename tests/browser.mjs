@@ -134,6 +134,8 @@ try{
  await snap(page,engine+'-hilfe-display')
  await page.setViewportSize({width:320,height:568})
  await snap(page,engine+'-hilfe-klein')
+ await dialog.locator('summary').filter({hasText:'Raumklima und Lüftcoach'}).click()
+ await dialog.getByText(/Der Taupunkt/).waitFor()
  assert.ok(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth))
  await inDialog('Fertig')
  await page.setViewportSize({width:w,height:h})
@@ -202,7 +204,7 @@ try{
  await dialog.waitFor({state:'hidden'})
  assert.ok(!(await state(page)).entries.some(e=>e.id===planned.id))
  console.log('Direkt senden, Planen in Schweizer Zeit, Verschieben und Löschen OK')
- await click('Display')
+ await click('Widgets')
  await click('Vollbild')
  await click('Mit Widgets')
  const calendar=page.getByRole('checkbox',{name:'Kalender',exact:true})
@@ -232,12 +234,36 @@ try{
  assert.equal(await position('Mit Widgets'),'true')
  assert.deepEqual((await state(page)).settings.layout,'both')
  console.log('Poststatus und Vollbild über die mittlere Taste ohne Neuladen OK')
- for(const [width,height,inset] of [[741,824,0],[874,402,62]]){
+ const tabs=page.locator('.app-header nav')
+ const names=['Zeichnen','Sticker','Post','Widgets','Display']
+ await page.locator('.toast').waitFor({state:'hidden'})
+ for(const [width,height,inset,scale=100] of [[320,652,0],[320,652,0,200],[741,824,0],[768,1024,0,175],[874,402,62]]){
   await page.setViewportSize({width,height})
-  await page.locator('.app').evaluate((el,x)=>{el.style.paddingInline=x+'px'},inset)
+  await page.locator('.app').evaluate((el,[x,font])=>{
+   document.documentElement.style.fontSize=font===100?'':font+'%'
+   el.style.paddingInline=x+'px'
+   window.scrollTo(0,0)
+  },[inset,scale])
   const [mark,nav,profile]=await page.locator('.app-header > *').evaluateAll(els=>els.map(el=>el.getBoundingClientRect()))
-  assert.ok(nav.left-mark.right>=12&&profile.left-nav.right>=12&&profile.right<=width-inset)
+  assert.ok(profile.right<=width-inset&&mark.left>=inset)
+  if(nav.top<profile.bottom)assert.ok(nav.left-mark.right>=12&&profile.left-nav.right>=12)
+  const actions=tabs.getByRole('button')
+  assert.deepEqual(await actions.allTextContents(),names)
+  assert.ok(await actions.evaluateAll(buttons=>buttons.every(b=>{
+   const r=b.getBoundingClientRect()
+   return b.offsetWidth>=44&&b.offsetHeight>=44&&b.scrollWidth<=b.clientWidth+1&&b.scrollHeight<=b.clientHeight+1&&
+    r.left>=0&&r.top>=0&&r.right<=innerWidth&&r.bottom<=innerHeight&&
+    document.elementFromPoint(r.left+r.width/2,r.top+r.height/2)?.closest('button')===b
+  })),width+' px, '+scale+' % · alle fünf Tabs sind gut erreichbar')
+  if(width===320)for(const name of names){
+   const tab=button(tabs,name)
+   await tab.tap()
+   await eventually(async()=>await tab.getAttribute('aria-current')==='page')
+  }
  }
+ await click('Vorschau')
+ await dialog.locator('.card-image').waitFor({timeout:15000})
+ await inDialog('Zurück')
  await click('Konto')
  await inDialog('Abmelden')
  await button(page,'Anmelden').waitFor()

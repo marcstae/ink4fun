@@ -1,5 +1,5 @@
 import type {ReactNode} from 'react'
-import {Brush,CalendarClock,ChevronDown,Download,Ellipsis,Expand,Eye,Heart,ImagePlus,Monitor,PenLine,Send,Share,Sticker,Type,Undo2,type LucideIcon} from 'lucide-react'
+import {Brush,CalendarClock,ChevronDown,Download,Droplets,Ellipsis,Expand,Eye,Heart,ImagePlus,Monitor,PenLine,Send,Share,Sticker,Thermometer,Type,Undo2,Wind,type LucideIcon} from 'lucide-react'
 import {sender,recipient,nameOf,other,type Account} from '../lib/model.ts'
 import {Dialog} from './common.tsx'
 import {HeartGuide} from './Paper.tsx'
@@ -20,7 +20,7 @@ function Journey(){
  </svg>
 }
 
-function Topic({icon:Icon,title,children}:{icon:LucideIcon;title:string;children:ReactNode}){
+export function Topic({icon:Icon,title,children}:{icon:LucideIcon;title:string;children:ReactNode}){
  return <details name="guide" onToggle={e=>{if(e.currentTarget.open)e.currentTarget.scrollIntoView({block:'nearest'})}}>
   <summary><Icon/>{title}<ChevronDown/></summary>
   {children}
@@ -66,6 +66,13 @@ function Guide({partner}:{partner:string}){
     </div>
     <p>Rechts fünf Sekunden drücken, um das Display zu leeren und zu pausieren. Eine beliebige Taste weckt es wieder auf.</p>
     <p>Auf Akku ist von 1 bis 5 Uhr Ruhe. Unter «Mein Display» zeigt ein Tipp auf den Akku mehr Details.</p>
+   </Topic>
+   <Topic icon={Wind} title="Raumklima und Lüftcoach">
+    <p><Thermometer/>Unter «Display» siehst du die Messwerte am Rahmen. Beim Laden kann es dort etwas wärmer sein als im Raum.</p>
+    <p><Droplets/>Der Taupunkt ist die Temperatur, ab der sich an einer kalten Fläche Wasser bilden kann.</p>
+    <p><Wind/>Unter «Display» kannst du den Lüftcoach ausschalten und deinen Wetterort wählen. Der Coach prüft, ob Lüften trocknet oder kühlt. Der Rahmen misst kein CO₂.</p>
+    <p><Monitor/>Tagsüber erscheint ein Lüfttipp bis zu 15 Min. im Vollbild, auch ohne Widget. Neue Post geht vor. Drücke rechts kurz für 3 Std. Pause.</p>
+    <p><Thermometer/>Unter «Widgets» kannst du Raumklima neben der Karte einblenden. Wenn die nächste Messung nach einem Tipp weiterhin zu feucht oder warm ist, steht dort ein kurzer Hinweis.</p>
    </Topic>
   </div>
  </>

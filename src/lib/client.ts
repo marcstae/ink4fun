@@ -7,6 +7,7 @@ export async function request(path:string,body?:unknown){
  let res
  try{
   res=await fetch('/api/'+path,{cache:'no-store',redirect:'error',signal:AbortSignal.timeout(35000),
+   ...(path==='state'?{headers:{'X-Widget-Catalog':'2'}}:{}),
    ...(body!==undefined?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})})
  }catch{throw new AppError('Keine Verbindung. Bitte erneut versuchen.')}
  if(!res.ok){

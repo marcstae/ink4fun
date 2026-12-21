@@ -7,7 +7,8 @@ mkdirSync('.build',{recursive:true})
 if(!existsSync('.next/standalone/server.js'))throw new Error('Zuerst npm run build ausführen.')
 async function testSuite(n,web){
  const root=mkdtempSync('.build/test-')
- const env={...process.env,LOVE_DIR:root,PB_BIND:'127.0.0.1:824'+n,PB_ORIGIN:'http://127.0.0.1:824'+n,PORT:'324'+n,LOVE_ORIGIN:'http://127.0.0.1:324'+n,USB_TEST:'0'}
+ // On macOS even a metadata change in pb_hooks can restart PocketBase in the middle of a delivery.
+ const env={...process.env,LOVE_DIR:root,PB_BIND:'127.0.0.1:824'+n,PB_HOOKS_WATCH:'0',PB_ORIGIN:'http://127.0.0.1:824'+n,PORT:'324'+n,LOVE_ORIGIN:'http://127.0.0.1:324'+n,USB_TEST:'0'}
  const children=[]
  async function run(file,extra={}){
   const child=spawn(process.execPath,[file],{env:{...env,...extra},stdio:'inherit'})
@@ -39,6 +40,7 @@ async function testSuite(n,web){
     await run('tests/browser.mjs',{ENGINE})
     await run('tests/studio.mjs',{ENGINE})
     await run('tests/widget-ui.mjs',{ENGINE})
+    await run('tests/climate-ui.mjs',{ENGINE})
    }
   }else await run('tests/server.mjs')
  }finally{

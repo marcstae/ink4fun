@@ -6,6 +6,7 @@
 #include <LittleFS.h>
 #include <Preferences.h>
 #include "notice.h"
+#include "air.h"
 
 constexpr size_t FRAME=800*480/2;
 constexpr uint32_t REST=180, CARE=23*3600;
@@ -120,6 +121,7 @@ static bool drawFrame(const uint8_t* packed) {
 }
 // Write the inactive copy before touching the panel. NVS commits the new slot only after BUSY.
 static String framePath(uint8_t slot){return slot?"/b.frame":"/a.frame";}
+RTC_DATA_ATTR static AirOverlay air={};
 static Notice currentNotice(){return Notice(prefs.getUChar("notice",0));}
 static String visibleHash(){return prefs.getBool("uncertain",false)||currentNotice()!=Notice::None?String(""):prefs.getString("hash","");}
 static bool displayImage(const uint8_t* data,const String& digest,const String& layout,bool force=false,Notice notice=Notice::None) {
@@ -127,7 +129,8 @@ static bool displayImage(const uint8_t* data,const String& digest,const String& 
   if(!force&&visibleHash()==digest&&ageSeconds()<CARE)return true;
   if(waitSeconds())return false;
   // Never commit an alert over the last clean picture or acknowledge it as someone's post.
-  bool store=notice==Notice::None&&(currentNotice()!=Notice::None||prefs.getString("hash","")!=digest);
+  const Notice previous=currentNotice();
+  bool store=notice==Notice::None&&((previous!=Notice::None&&previous!=Notice::Air)||prefs.getString("hash","")!=digest);
   uint8_t slot=prefs.getUChar("slot",0);
   if(store){
     slot^=1;
@@ -137,14 +140,22 @@ static bool displayImage(const uint8_t* data,const String& digest,const String& 
     f.close();
     if(!good)return false;
   }
-  if(!prefs.putBool("uncertain",true)||!drawFrame(data))return false;
+  if(!prefs.putBool("uncertain",true))return false;
+  // A reset mid-waveform must leave a durable instruction to restore the clean slot.
+  if(notice==Notice::Air&&!prefs.putUChar("notice",uint8_t(notice)))return false;
+  if(!drawFrame(data))return false;
   if(prefs.getUChar("changes",0)!=usedChanges&&!prefs.putUChar("changes",usedChanges))return false;
   if(store){
     if(!prefs.putUChar("slot",slot) || !prefs.putString("hash",digest) || !prefs.putString("layout",layout))return false;
   }
+  time_t now=time(nullptr);
+  if(previous==Notice::Air&&notice!=Notice::Air){
+    air.dismiss();
+    // An offline cold boot may have lost wall time. Start the pause at the next sync.
+    if(!prefs.putULong64("airEnd",now>=1700000000?now:1))return false;
+  }
   if(currentNotice()!=notice&&!prefs.putUChar("notice",uint8_t(notice)))return false;
   // A USB/offline refresh without a clock supersedes the old panel's timestamp too.
-  time_t now=time(nullptr);
   if(!prefs.putULong64("refreshed",now>1700000000?now:0))return false;
   return prefs.putBool("uncertain",false)>0;
 }
@@ -159,12 +170,13 @@ static bool storedFrame(uint8_t* dest){
   return file&&file.size()==FRAME&&file.read(dest,FRAME)==FRAME&&frameOK(dest,prefs.getString("hash",""));
 }
 static bool refreshStored(){
-  const String hash=visibleHash();
+  const String hash=currentNotice()==Notice::Air?prefs.getString("hash",""):visibleHash();
   if(!storageReady||hash.isEmpty()||waitSeconds())return false;
   Buf copy(FRAME);
   return copy.data&&storedFrame(copy.data)&&displayImage(copy.data,hash,prefs.getString("layout","full"),true);
 }
 static bool showNotice(Notice kind){
+ if(kind==Notice::Air)return false;
  if(currentNotice()==kind&&!prefs.getBool("uncertain",false)&&(ageSeconds()<CARE||kind==Notice::Charge))return true;
  if(!storageReady||waitSeconds())return false;
  Buf page(FRAME),clean(FRAME);
@@ -176,7 +188,8 @@ static bool showNotice(Notice kind){
 }
 static void maintainPanel(){
   if(ageSeconds()<CARE||!storageReady)return;
-  if(currentNotice()!=Notice::None){showNotice(currentNotice());return;}
+  // Air normally expired long ago. If the clean slot failed, still run panel care.
+  if(currentNotice()!=Notice::None&&currentNotice()!=Notice::Air){showNotice(currentNotice());return;}
   Buf copy(FRAME);
   if(!copy.data)return;
   if(!storedFrame(copy.data)){

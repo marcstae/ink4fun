@@ -232,7 +232,7 @@ try{
  assert.deepEqual(partner.errors,[])
  console.log(engine,'· Upload, Hintergrund entfernen und zurück, Kategorie, Zeichnung erhalten, Freisteller im zweiten Konto OK')
  if(await button(page,'Hinweis schliessen').isVisible())await click('Hinweis schliessen')
- await click('Display')
+ await click('Widgets')
  await click('Mit Widgets')
  await page.getByRole('checkbox',{name:'Gipfel des Tages',exact:true}).uncheck()
  const weather=page.getByRole('checkbox',{name:'Wetter',exact:true})
@@ -243,6 +243,12 @@ try{
  await location.fill('Rüfenach');await click('Ort suchen')
  await click('Rüfenach · Aargau')
  assert.equal(await location.inputValue(),'Rüfenach · Aargau')
+ await click('Display')
+ assert.ok(await location.isHidden())
+ await click('Lüftcoach einstellen')
+ assert.equal(await location.inputValue(),'Rüfenach · Aargau')
+ await click('Widgets')
+ assert.ok(await weather.isChecked()&&await location.isHidden())
  await page.getByRole('checkbox',{name:'ÖV-Abfahrten',exact:true}).check()
  await page.route('**/api/stations',route=>route.fulfill({json:[{station:'Rüfenach AG, Dorf',stationId:'8500564'}]}))
  const stop=page.getByRole('searchbox',{name:'Haltestelle'})
@@ -261,12 +267,12 @@ try{
  const snow=page.getByRole('checkbox',{name:'Schneehöhe',exact:true})
  await snow.check()
  // Scroll an active switch exactly under the sticky save button (iOS standalone).
- await page.setViewportSize({width:402,height:660})
+ await page.setViewportSize({width:402,height:568})
  await page.evaluate(()=>window.scrollTo(0,0))
  const save=button(page,'Speichern')
  const action=await save.boundingBox()
  const mark=action.y+action.height/2
- const toggle=page.locator('.widget-switch input:checked').last()
+ const toggle=page.locator('.widget-list .widget-switch input:checked').last()
  const bounds=await toggle.boundingBox()
  const overlap=bounds.y+bounds.height/2-mark
  assert.ok(overlap>0)
@@ -327,7 +333,7 @@ try{
   return value.snow&&value.order[0]===c&&value.stationId==='8500564'
  })
  await page.reload()
- await click('Display')
+ await click('Widgets')
  const saved=(await state(page)).settings
  assert.ok(saved.snow&&saved.snowId==='DAV2')
  assert.deepEqual(saved.order.slice(0,3),[c,a,b])
