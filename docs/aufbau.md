@@ -34,6 +34,18 @@ docker compose up -d --build --wait
 
 Die App lauscht standardmässig auf `127.0.0.1:3240`. Ein HTTPS-Reverse-Proxy oder Tunnel leitet die konfigurierte Adresse dorthin. PocketBase bleibt im internen Docker-Netz. Beim Umzug von einem lokalen Test in Docker entsteht ein neuer Datenbestand im Volume `data`. Für ein vorhandenes System Datenbank, Profil und zugehörige Schlüssel gemeinsam sichern und wiederherstellen.
 
+### Schutz im laufenden Betrieb
+
+Die Startseite gibt bei jedem Abruf einen neuen Zufallswert für ihre Skripte aus. Der Browser prüft ihn anhand der Content Security Policy. Beim Reverse-Proxy müssen HTML und Sicherheitsheader aus derselben Antwort stammen. Die Startseite, `/api/` und die Firmware-Pfade vom gemeinsamen Cache ausnehmen. Für `/sw.js` das vom Server gesetzte `no-cache` beibehalten, damit der Browser auf eine neue Version prüfen kann.
+
+Bei der Passwortanmeldung zählen Fehlversuche je Konto über beide App-Adressen hinweg. Nach fünf Fehlern innerhalb einer Minute nennt die nächste Antwort mit Status `429` die verbleibende Wartezeit in `Retry-After`. Pro Konto läuft höchstens eine Passwortprüfung gleichzeitig. Die gemeinsame Obergrenze liegt bei zwölf Prüfungen pro Minute, davon höchstens zehn für ein Konto. Die Zähler liegen im Webprozess. Sie starten bei einem Neustart neu und gelten für die hier beschriebene einzelne Webinstanz.
+
+Ein grosser Bildauftrag und zwei Vorschauen können gleichzeitig laufen. Bei voller Warteschlange antwortet der Server mit `503` und einer Wartezeit. Die Displays holen ihre Karten unabhängig von diesen Warteschlangen ab. Die [Compose-Datei](../compose.yaml) begrenzt zusätzlich CPU, Arbeitsspeicher und Prozesszahl für jeden Dienst.
+
+**Optionaler Länderfilter.** Der Filter gehört zum vorgeschalteten Proxy. Die lokale Demo und Docker Compose enthalten keine Ländersperre. Für eine Installation in der Schweiz kannst du bei Cloudflare die Aktion «Block» mit der Bedingung [`ip.src.country ne "CH"`](https://developers.cloudflare.com/ruleset-engine/rules-language/fields/reference/ip.src.country/) verwenden. Verknüpfe sie mit den App-Hostnamen und den zugehörigen OTA-Pfaden. Bei einem gemeinsam genutzten Update-Host bleiben die Pfade anderer Projekte ausserhalb des Filters.
+
+Prüfe im [Regelsimulator](https://developers.cloudflare.com/rules/simulator/) die App, `/api/device` und das Update-Manifest mit einem erlaubten und einem gesperrten Land. Frühere Ausnahmeregeln dürfen die Sperre für diese Ziele nicht überspringen. Teste anschliessend die App und die Geräte über ihre tatsächlichen Internetanschlüsse. Ein VPN oder Roaming kann die Länderzuordnung verändern. Die Anmeldung, Geräteschlüssel und Cloudflare Access bleiben erforderlich.
+
 ### Eine bestehende Installation umbenennen
 
 1. Sichere zuerst die Datenbank, das Profil und die privaten Dateien. Ein neuer Compose-Projektname legt ein leeres Volume an. Behalte den bisherigen Projektnamen mit `docker compose -p <bisheriger-name>` bei oder übertrage das Volume bei gestoppten Diensten. Prüfe vor der Freigabe die Konten und die Post.
@@ -158,6 +170,8 @@ npm run test:browser
 
 Die [Browsertests](../tests/run.mjs) verwenden temporäre Datenbanken, zwei Browser und simulierte Displays. Dafür müssen die lokalen Ports 8243, 8244 und 3244 frei sein. Mit `CLOCK_TEST=1 npm run test:browser` wartet der Test zusätzlich bis zur nächsten geplanten Freigabe und kontrolliert die Empfangsbestätigung.
 
+Der [Anmeldetest](../tests/server.mjs) prüft, ob das zweite Konto und die Geräte während einer Anmeldepause erreichbar bleiben. Der [Geschenkablauf](../tests/flow.mjs) kontrolliert die Skriptfreigaben, den Offline-Cache und den Wiederanlauf in Chromium und WebKit. Die [Tests für die Bildverarbeitung](../tests/image-work.test.mjs) prüfen volle Warteschlangen, abgebrochene Anfragen und die Freigabe nach einem Fehler.
+
 | Bereich | Einstieg in den Code |
 | --- | --- |
 | Eingabe und Entwürfe | [Zeichenfläche](../src/ui/Paper.tsx), [lokale Entwürfe](../src/lib/drafts.ts), [Fotoimport](../src/lib/photo.ts) |
@@ -165,6 +179,7 @@ Die [Browsertests](../tests/run.mjs) verwenden temporäre Datenbanken, zwei Brow
 | Widgets | [Auswahl](../src/lib/visibility.ts), [Datenquellen](../src/server/sources.ts), [Platzierung](../src/server/widgets.ts) |
 | Raumklima | [Sensor](../firmware/ink4fun/climate.h), [Lüftempfehlung](../src/lib/climate.ts), [Widget](../src/server/climate-tile.ts), [Vollbild](../src/server/air.ts) |
 | Versand | [API](../src/server/api.ts), [PocketBase-Transaktionen](../pb/pb_hooks/post.js), [Geräteabruf](../src/server/device.ts) |
+| Schutz | [Anmeldung](../src/server/security.ts), [Skriptfreigabe](../src/proxy.ts), [Bildaufträge](../src/server/image-work.ts), [Containerlimits](../compose.yaml) |
 | Display | [Firmware](../firmware/ink4fun/ink4fun.ino), [Ruhezeiten](../firmware/ink4fun/schedule.h), [Warnungen](../firmware/ink4fun/notice.h) |
 
 Die [Tagesillustrationen](../output/tiere/README.md) bilden die Grundlage des öffentlichen Stickerkatalogs. Hinweise zu den mitgelieferten [Schriften](../public/widget-fonts.txt) und zum [Modell für freigestellte Fotos](../models/README.md) liegen bei den jeweiligen Dateien.

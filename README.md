@@ -209,10 +209,22 @@ Ein persönlicher Kalenderlink liegt verschlüsselt bei den Kontoeinstellungen. 
 
 </details>
 
+### Wie die Karten geschützt sind
+
+Der Browser erhält nach der Anmeldung ein Sitzungscookie. Jeder Rahmen hat einen eigenen Geräteschlüssel. Der Webdienst prüft die [Zugänge](src/server/security.ts) und meldet sich separat bei PocketBase an. Wer den Server verwaltet, kann die gespeicherten Karten lesen.
+
+| Situation | Was passiert |
+| --- | --- |
+| Alina gibt fünfmal in einer Minute das falsche Passwort ein. | Beim nächsten Versuch sieht sie, wie lange sie warten muss. Marc kann sich weiterhin anmelden. Die Rahmen holen ihre Post wie gewohnt ab. |
+| Beide laden gleichzeitig grosse Bilder hoch. | Der Server verarbeitet die Uploads nacheinander. [Vorschauen](src/server/image-work.ts) haben eigene Plätze. Die Rahmen rufen ihre Karten unabhängig von beiden Warteschlangen ab. |
+| Das Handy verliert die Verbindung. | Der [Service Worker](public/sw.js) zeigt beim nächsten Öffnen die Offline-Seite. Im App-Cache liegen nur diese Seite, drei Symbole und die Otterillustration. Angefangene Zeichnungen bleiben separat im lokalen Entwurfsspeicher. |
+
+In der privaten Installation lässt Cloudflare für App, Rahmen und Firmware-Updates nur **Schweizer IP-Adressen** zu. Unterwegs ist entscheidend, über welches Land die Verbindung ins Internet geht. Die [eigene Installation](docs/aufbau.md#schutz-im-laufenden-betrieb) lässt sich auch ohne Länderfilter betreiben.
+
 <details>
 <summary>Betrieb, Datensicherung und Firmware-Updates</summary>
 
-**Zugänge.** Der Browser nutzt ein Sitzungscookie. Jeder Rahmen hat einen eigenen Geräteschlüssel. Der Webdienst authentisiert seine Aufrufe an PocketBase separat. Die [Zugangsprüfung](src/server/security.ts) findet auf dem Server statt. Wer den Host verwaltet, kann die gespeicherten Karten lesen.
+**Web-App.** Bei jedem Öffnen der Startseite erzeugt der [Next.js-Proxy](src/proxy.ts) eine neue Kennung für die Startskripte. Der Browser prüft sie anhand der [Content Security Policy](src/server/csp.mjs). Die Startseite und private API-Antworten bleiben aus dem gemeinsamen Cache. Für Webdienst, Datenbank und Update-Dienst legt [Docker Compose](compose.yaml) eigene Grenzen für CPU, Arbeitsspeicher und Prozesszahl fest.
 
 **Sicherung.** Für eine Wiederherstellung gehören eine konsistente SQLite-Sicherung, das passende Profil und die private Konfiguration zusammen. Bei laufender Datenbank eignet sich die SQLite-Backup-Funktion. Eine einzelne kopierte `data.db` kann noch nicht übernommene Änderungen aus dem Write-Ahead-Log vermissen. Der Kalender-Schlüssel liegt in der Serverkonfiguration. Auch deren Sicherung enthält damit vertrauliche Daten.
 
@@ -233,7 +245,7 @@ docker compose logs --since 15m --tail 100 web db
 curl -fsS http://127.0.0.1:3240/manifest.webmanifest
 ```
 
-Der letzte Aufruf prüft die Web-App auf der Standardadresse des Hosts. Eine Antwort dort bestätigt nur den lokalen HTTP-Zugriff. Bleibt der letzte Gerätekontakt alt, kommen WLAN, DNS, HTTPS und der Tunnel als Ursache infrage. Bei aktuellem Kontakt zuerst Freigabezeit, Bildwechselpause und Bestätigung des Rahmens prüfen. Der optionale OTA-Dienst ist an der Postzustellung unbeteiligt.
+Der letzte Aufruf prüft die Web-App auf der Standardadresse des Hosts. Eine Antwort dort bestätigt nur den lokalen HTTP-Zugriff. Bleibt der letzte Gerätekontakt alt, prüfe WLAN, DNS, HTTPS und den Tunnel. Bei einem Länderfilter helfen die Firewall-Ereignisse zur Uhrzeit des erwarteten Abrufs. Bei aktuellem Kontakt zuerst Freigabezeit, Bildwechselpause und Bestätigung des Rahmens prüfen. Der optionale OTA-Dienst ist an der Postzustellung unbeteiligt.
 
 </details>
 

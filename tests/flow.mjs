@@ -4,6 +4,21 @@ import {button,launch,signIn,state,snap,line,eventually,origin,access} from './w
 
 const sendFirst='An '+nameOf(sender)+' senden',sendReply='An '+nameOf(recipient)+' senden'
 const physical=process.env.USB_TEST==='1'
+async function entryNonce(){
+ const res=await fetch(origin)
+ assert.equal(res.status,200)
+ assert.match(res.headers.get('cache-control'),/no-store/)
+ const csp=res.headers.get('content-security-policy')
+ const scripts=csp.split(';').map(s=>s.trim()).find(s=>s.startsWith('script-src '))
+ assert.doesNotMatch(scripts,/unsafe-inline|unsafe-eval/)
+ const nonce=scripts.match(/'nonce-([\w+/=]+)'/)?.[1]
+ assert.ok(nonce&&nonce.length>=22)
+ const tags=[...(await res.text()).matchAll(/<script\b[^>]*>/g)]
+ assert.ok(tags.length)
+ for(const [tag] of tags)assert.ok(tag.includes('nonce="'+nonce+'"'),'Unmarked boot script')
+ return nonce
+}
+assert.notEqual(await entryNonce(),await entryNonce())
 const safari=await launch('webkit')
 const chrome=await launch()
 const a=await signIn(safari,recipient)
@@ -130,6 +145,24 @@ try{
  await button(a,'Liebe').click()
  await eventually(()=>stickers.evaluateAll(imgs=>imgs.slice(0,4).every(img=>img.naturalWidth>0)))
  await snap(a,'sticker-love')
+ if(!physical)for(const page of [a,m]){
+  // After viewing private post and stickers, only the public fallback belongs in Cache Storage.
+  const cached=await page.evaluate(async()=>{
+   const paths=[]
+   for(const key of await caches.keys())for(const req of await (await caches.open(key)).keys())paths.push(new URL(req.url).pathname)
+   return paths.sort()
+  })
+  assert.deepEqual(cached,['/icon-192.png','/icon-512.png','/icon-maskable.png','/offline.html','/otter.webp'])
+  await page.reload()
+  await page.locator('.app').waitFor()
+  await page.context().setOffline(true)
+  try{
+   await page.goto(origin)
+   await page.getByRole('heading',{name:'Gerade offline.'}).waitFor()
+  }finally{await page.context().setOffline(false)}
+  await page.getByText('Erneut versuchen',{exact:true}).click()
+  await page.locator('.app').waitFor()
+ }
  assert.deepEqual(m.errors,[]);assert.deepEqual(a.errors,[])
  console.log('Beide konnten direkt weiterzeichnen, getrennte Bestätigung beider Displays OK')
 }catch(e){

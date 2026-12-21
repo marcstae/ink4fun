@@ -6,7 +6,7 @@ import {DatabaseSync} from 'node:sqlite'
 import {setTimeout as delay} from 'node:timers/promises'
 import {handle} from '../src/server/api.ts'
 import {nextCheck} from '../src/server/device.ts'
-import {appOrigin,config,sha,unlockCalendar,rpc} from '../src/server/security.ts'
+import {appOrigin,authenticate,config,sha,unlockCalendar,rpc} from '../src/server/security.ts'
 import {sender,recipient,defaults} from '../src/lib/model.ts'
 import sharp from 'sharp'
 import {assetPack,assetPath,includedUploads,preview as pngPreview} from '../src/server/render.ts'
@@ -427,3 +427,32 @@ console.log('Die erste Karte und ihre Antwort kommen auch bei schneller Folgepos
 await send('logout',sender,{})
 await send('state',sender,null,{},401)
 console.log('Individuelle Einstellungen, Vorschau, Abmeldung und Sitzungswiderruf OK')
+
+// In-process fixtures only. One account's cooldown must not prevent the other
+// account signing in, or prevent a frame being delivered.
+{
+ const clock=Date.now
+ let now=clock()+61000
+ Date.now=()=>now
+ try{
+  const miss=()=>send('login',sender,{user:sender,password:'invalid test fixture'},{},401)
+  for(let i=0;i<5;i++)await miss()
+  const valid={user:sender,password:access[sender].password}
+  const limited=await send('login',sender,valid,{},429)
+  assert.equal(limited.headers.get('retry-after'),'60')
+  assert.equal(limited.headers.get('cache-control'),'no-store')
+  await send('login',recipient,{user:recipient,password:access[recipient].password})
+  await send('device',sender,null,{'X-Power':'low','X-Battery':'7'},204)
+  now+=59001
+  assert.equal((await send('login',sender,valid,{},429)).headers.get('retry-after'),'1')
+  now+=999
+  await send('login',sender,valid)
+  // Two taps on the same login may start only one derivation. The other user can sign in in parallel.
+  await Promise.all([
+   authenticate(sender,valid.password),
+   assert.rejects(authenticate(sender,valid.password),{status:429,retryAfter:1}),
+   authenticate(recipient,access[recipient].password)
+  ])
+ }finally{Date.now=clock}
+ console.log('Getrennte Anmeldegrenzen, Gerätezugriff und automatische Freigabe OK')
+}

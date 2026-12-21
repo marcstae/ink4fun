@@ -16,6 +16,10 @@ export async function signIn(browser,user,width=390,height=844){
  page.setDefaultTimeout(9500)
  page.errors=[]
  page.on('pageerror',err=>page.errors.push(err.message.slice(0,140)))
+ await page.addInitScript(()=>{
+  window.addEventListener('securitypolicyviolation',e=>console.error('CSP: '+e.effectiveDirective))
+ })
+ page.on('console',msg=>{if(msg.text().startsWith('CSP: '))page.errors.push(msg.text())})
  await page.goto(origin)
  await page.getByLabel('Name',{exact:true}).fill(user)
  const password=page.getByLabel('Passwort',{exact:true})

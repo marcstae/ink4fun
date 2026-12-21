@@ -9,6 +9,7 @@ import {device,nextCheck} from './device.ts'
 import {airReceipt,airSeconds} from './air.ts'
 import {runtimeHours} from './battery.ts'
 import {stickerPng,uploadedSticker} from './sticker.ts'
+import {processUpload,processPreview} from './image-work.ts'
 import {calendarLink} from './calendar.ts'
 import {displayPreview} from './widgets.ts'
 import {clearCalendars,places,roomStatus,snowStations,sources,stations} from './sources.ts'
@@ -122,7 +123,7 @@ async function route(req:Request,parts:string[]){
    const info=(photo?:typeof apod)=>photo&&{link:photo.link,title:photo.title+' · '+photo.credit}
    return Response.json({news,peak,trip,air:info(air),apod:info(apod),votes})
   }
-  if(action==='image')return image(req,session,id)
+  if(action==='image')return processPreview(req.signal,()=>image(req,session,id))
  }else{
   if(Object.hasOwn(lookups,action)){
    await rpc('identity',{session})
@@ -151,7 +152,7 @@ async function route(req:Request,parts:string[]){
    const calendar=q.calendar===undefined?undefined:lockCalendar(calendarLink(q.calendar))
    if(action==='display-preview'){
      const current=await rpc<Room&{calendar:string;data:string}>('preview',{session})
-     const {png,visible,calendarIssue}=await displayPreview(settings,calendar??current.calendar,current.data,current)
+     const {png,visible,calendarIssue}=await processPreview(req.signal,()=>displayPreview(settings,calendar??current.calendar,current.data,current))
      const image=media(png)
      image.headers.set('X-Widgets',visible.join(','))
      if(calendarIssue)image.headers.set('X-Calendar',calendarIssue)
@@ -164,38 +165,36 @@ async function route(req:Request,parts:string[]){
    if(calendar!==undefined)clearCalendars()
    return Response.json(result)
   }
-  if(action==='cutout'){
+  if(action==='cutout'||action==='publish'){
    await rpc('identity',{session})
-   const {sticker}=await json(req,11200000)
-   return media(await uploadedSticker(sticker,true),'image/webp')
-  }
-  if(action==='publish'){
-   await rpc('identity',{session})
-   const q=await json(req,11200000)
-   const {request,kind,title}=q
-   check(typeof request==='string'&&/^[a-zA-Z0-9-]{20,64}$/.test(request))
-   check((kind==='post'||kind==='motif')&&typeof title==='string'&&title.trim().length>0&&title.length<=72)
-   const phase=integer(q.phase,4),due=date(q.due)
-   let source='',data='',sticker
-   if(q.sticker!==undefined){
-    check(kind==='motif'&&q.data===undefined&&q.source===undefined&&due===0&&phase===4)
-    const image=await uploadedSticker(q.sticker)
-    sticker=image.toString('base64')
-    data=Buffer.from(await imagePack(image)).toString('base64')
-   }else if(q.source){
-    check(phase===4&&kind==='post'&&!q.data&&typeof q.source==='string'&&(cardId.test(q.source)||isBuiltIn(q.source)))
-    if(isBuiltIn(q.source))data=Buffer.from(await assetPack(q.source)).toString('base64')
-    else source=q.source
-   }else data=upload(q.data)
-   let category
-   if(kind==='motif'){
-    const label=q.category===undefined?fallbackCategory:q.category
-    check(typeof label==='string'&&label.length<=36&&!/[\p{Cc}\p{Cs}\u202a-\u202e\u2066-\u2069]/u.test(label),'Ungültige Kategorie.')
-    category=label.normalize('NFC').trim().replace(/\s+/g,' ')
-    check(!!category&&categoryKey(category)!=='alle','Bitte einen anderen Kategorienamen wählen.')
-   }
-   const body={request,kind,title:title.trim(),phase,due,source,data,category,sticker}
-   return Response.json(await rpc('publish',{session,...body,fingerprint:sha(JSON.stringify(body))}))
+   return processUpload(req.signal,async()=>{
+    const q=await json(req,11200000)
+    if(action==='cutout')return media(await uploadedSticker(q.sticker,true),'image/webp')
+    const {request,kind,title}=q
+    check(typeof request==='string'&&/^[a-zA-Z0-9-]{20,64}$/.test(request))
+    check((kind==='post'||kind==='motif')&&typeof title==='string'&&title.trim().length>0&&title.length<=72)
+    const phase=integer(q.phase,4),due=date(q.due)
+    let source='',data='',sticker
+    if(q.sticker!==undefined){
+     check(kind==='motif'&&q.data===undefined&&q.source===undefined&&due===0&&phase===4)
+     const image=await uploadedSticker(q.sticker)
+     sticker=image.toString('base64')
+     data=Buffer.from(await imagePack(image)).toString('base64')
+    }else if(q.source){
+     check(phase===4&&kind==='post'&&!q.data&&typeof q.source==='string'&&(cardId.test(q.source)||isBuiltIn(q.source)))
+     if(isBuiltIn(q.source))data=Buffer.from(await assetPack(q.source)).toString('base64')
+     else source=q.source
+    }else data=upload(q.data)
+    let category
+    if(kind==='motif'){
+     const label=q.category===undefined?fallbackCategory:q.category
+     check(typeof label==='string'&&label.length<=36&&!/[\p{Cc}\p{Cs}\u202a-\u202e\u2066-\u2069]/u.test(label),'Ungültige Kategorie.')
+     category=label.normalize('NFC').trim().replace(/\s+/g,' ')
+     check(!!category&&categoryKey(category)!=='alle','Bitte einen anderen Kategorienamen wählen.')
+    }
+    const body={request,kind,title:title.trim(),phase,due,source,data,category,sticker}
+    return Response.json(await rpc('publish',{session,...body,fingerprint:sha(JSON.stringify(body))}))
+   })
   }
   if(action==='delete'||action==='reschedule'){
    const q=await json(req,action==='delete'?1024:570000)
@@ -216,6 +215,8 @@ export async function handle(req:Request,parts:string[]){
  }catch(error){
   const known=error instanceof Problem
   if(!known)console.error('ink4fun request failed',error instanceof Error?error.name:'error')
-  return Response.json({error:known?error.message:'Vorübergehend nicht erreichbar. Bitte erneut versuchen.'},{status:known?error.status:503,headers:{'Cache-Control':'no-store'}})
+  const headers=new Headers({'Cache-Control':'no-store'})
+  if(known&&error.retryAfter)headers.set('Retry-After',String(error.retryAfter))
+  return Response.json({error:known?error.message:'Vorübergehend nicht erreichbar. Bitte erneut versuchen.'},{status:known?error.status:503,headers})
  }
 }

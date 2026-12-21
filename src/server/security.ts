@@ -14,7 +14,8 @@ export function config(){
 export const appOrigin=()=>process.env.LOVE_ORIGIN || 'http://127.0.0.1:3240'
 export class Problem extends Error{
  status:number
- constructor(status:number,message:string){super(message);this.status=status}
+ retryAfter?:number
+ constructor(status:number,message:string,retryAfter?:number){super(message);this.status=status;this.retryAfter=retryAfter}
 }
 export function check(condition:unknown,reason='Ungültige Anfrage.'):asserts condition {
  if(!condition)throw new Problem(400,reason)
@@ -55,18 +56,40 @@ export async function rpc<T=unknown>(action:string,body:Record<string,unknown>):
  if(!res.ok)throw new Problem(res.status,data.error||'Der Speicher ist gerade nicht erreichbar.')
  return data as T
 }
-// Keep derivations bounded even when every request claims a different source IP.
-const attempts:number[]=[]
+// Both hostnames serve the same two accounts. Reserve capacity for the other person
+// and admit at most one password calculation per account, regardless of client IP.
+type Attempt={user:Person;at:number;result:'pending'|'failed'|'ok'}
+let attempts:Attempt[]=[]
+function startAttempt(user:Person){
+ const now=Date.now()
+ attempts=attempts.filter(a=>a.result==='pending'||a.at>now-60000)
+ const mine=attempts.filter(a=>a.user===user)
+ if(mine.some(a=>a.result==='pending'))throw new Problem(429,'Die Anmeldung läuft bereits.',1)
+ const failed=mine.filter(a=>a.result==='failed')
+ // Five failures per account. Keep the previous total CPU budget of twelve
+ // derivations per minute, with up to ten (including successes) for one person.
+ const reset=(list:Attempt[],limit:number)=>list.length>=limit?list[0].at+60000:0
+ const blockedUntil=Math.max(reset(failed,5),reset(mine,10),reset(attempts,12))
+ if(blockedUntil>now){
+  const seconds=Math.ceil((blockedUntil-now)/1000)
+  throw new Problem(429,'Bitte in '+seconds+' '+(seconds===1?'Sekunde':'Sekunden')+' erneut anmelden.',seconds)
+ }
+ const attempt:Attempt={user,at:now,result:'pending'}
+ attempts.push(attempt)
+ return attempt
+}
 export async function authenticate(user:unknown,password:unknown){
  if(config().pocketId)throw new Problem(403,'Bitte mit Pocket ID anmelden.')
- const now=Date.now()
- while(attempts.length&&attempts[0]<now-60000)attempts.shift()
- if(attempts.length>=12)throw new Problem(429,'Zu viele Versuche. Bitte eine Minute warten.')
- attempts.push(now)
  check(isPerson(user)&&typeof password==='string'&&password.length<=256)
  const credentials=config().users[user]
- const hash=await new Promise<Buffer>((resolve,reject)=>scrypt(password,credentials.salt,32,{N:65536,maxmem:96<<20},(err,key)=>err?reject(err):resolve(key)))
- if(!equal(credentials.password,hash.toString('hex')))throw new Problem(401,'Name oder Passwort stimmt nicht.')
+ const attempt=startAttempt(user)
+ try{
+  const hash=await new Promise<Buffer>((resolve,reject)=>scrypt(password,credentials.salt,32,{N:65536,maxmem:96<<20},(err,key)=>err?reject(err):resolve(key)))
+  attempt.result=equal(credentials.password,hash.toString('hex'))?'ok':'failed'
+ }finally{
+  if(attempt.result==='pending')attempts.splice(attempts.indexOf(attempt),1)
+ }
+ if(attempt.result==='failed')throw new Problem(401,'Name oder Passwort stimmt nicht.')
  return createSession(user)
 }
 export async function createSession(user:Person){
