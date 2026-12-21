@@ -218,6 +218,8 @@ Ein persönlicher Kalenderlink liegt verschlüsselt bei den Kontoeinstellungen. 
 
 **Updates.** Das optionale Compose-Profil `ota` ist vom Kartendienst getrennt. Das [Release-Werkzeug](tools/ota_tool.py) verschlüsselt die Firmware und signiert das Manifest auf dem Build-Rechner. Der [Update-Dienst](deploy/ota.mjs) prüft den Cloudflare-Access-Nachweis und liest die Release-Dateien aus einem schreibgeschützten Verzeichnis. Der [ESP32-S3](firmware/ink4fun/ota.cpp) prüft das Paket vor der Aktivierung. Den neuen Stand bestätigt er erst nach erfolgreichem Kontakt mit dem Kartendienst.
 
+Der Live-Modus beschleunigt den Postabruf. Für Firmware gilt ein eigener Zeitplan. Wer eine neue Version gleich testen möchte, kann die [Update-Prüfung vorziehen](docs/aufbau.md#update-prüfung-vorziehen).
+
 </details>
 
 <details>

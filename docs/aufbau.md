@@ -119,9 +119,21 @@ Das [Release-Werkzeug](../tools/ota_tool.py) prüft das signierte Paket gegen de
 
 Übertrage aus `releases/` zuerst die neue `fw-<Version>.enc` und zuletzt `manifest.bin` in das gleichnamige Verzeichnis auf dem Server. Starte dort den Dienst mit `docker compose --profile ota up -d --build ota`. Der Container muss die Dateien lesen können. Die Firmware prüft das Update vor dem Wechsel der Startpartition. Der erste erfolgreiche Abgleich mit der App bestätigt die neue Version. Bei einem fehlgeschlagenen Start ist ein Rückfall auf die vorherige Firmware vorgesehen.
 
-Nach dem Geschenkablauf prüft das Gerät bei einem regulären Abruf etwa einmal täglich auf Updates. Auf Akku gilt dafür eine Schwelle von 50 %, am Kabel bei bekanntem Ladestand 30 %. Das Display wacht dafür nicht eigens auf.
+Nach dem Geschenkablauf prüft der Rahmen bei einem regulären Abruf etwa einmal täglich auf Updates. Die 24 Stunden zählen ab der letzten Prüfung des jeweiligen Geräts. Eine Veröffentlichung auf dem Server startet diese Frist nicht neu. Auf Akku braucht es mindestens 50 % Ladung, am Kabel bei bekanntem Ladestand mindestens 30 %. Der Rahmen wacht für die Prüfung nicht eigens auf.
 
-### Raumklima und Lüftcoach
+### Update-Prüfung vorziehen
+
+Für einen gezielten Test einen Rahmen per USB-C-Datenkabel mit dem Rechner verbinden. `PORT` und `MAC` bezeichnen denselben Rahmen wie bei der [Erstinstallation](#erstinstallation). Das [USB-Werkzeug](../tools/usb.py) löst die Prüfung aus. Der Rahmen lädt das signierte Update selbst über WLAN.
+
+```sh
+.venv/bin/python tools/usb.py ota-update "$PORT" "$MAC"
+```
+
+Während des Updates die Stromversorgung aufrechterhalten. Der Befehl wartet nach dem Neustart auf die Bestätigung der neuen Startpartition. Anschliessend in der App unter **Display → Displaystatus** die Firmware-Version und den letzten Kontakt prüfen.
+
+**Ohne Rechner** kann ein Kaltstart die Prüfung vorziehen. Nur wenn gerade kein Update oder Bildwechsel läuft, das Ladekabel abziehen, den Rahmen am Schalter ausschalten, fünf Sekunden warten und wieder einschalten. Kurz links drücken und das Kabel wieder anschliessen. Bei vollständiger Stromunterbrechung geht der Zeitpunkt der letzten Prüfung im [RTC-Speicher](../firmware/ink4fun/ink4fun.ino) verloren. Der Rahmen kann dann beim nächsten geeigneten Abruf erneut prüfen. Im Tiefschlaf bleibt der Zeitpunkt erhalten.
+
+## 5. Raumklima und Lüftcoach
 
 Unter **Display** stehen die Messwerte, der Schalter für den standardmässig aktiven Lüftcoach und der gemeinsame Wetterort dieses Rahmens. Unter **Widgets → Mit Widgets → Alltag → Raumklima** lässt sich die Anzeige neben der Karte einschalten. Beide Einstellungen funktionieren unabhängig voneinander. Alle Änderungen mit **Speichern** übernehmen.
 
