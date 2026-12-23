@@ -82,6 +82,10 @@ try{
  await page.getByText('Karte geplant.').waitFor()
  await page.waitForEvent('load',{timeout:20000})
  await page.locator('.paper').waitFor()
+ // The next browser uses the same database and plans a card minutes later. The app asks for five minutes in between.
+ const {time,entries}=await state(page)
+ const {id:planned,version}=entries.filter(e=>e.author===sender&&e.due>time).sort((a,b)=>b.createdAt-a.createdAt)[0]
+ assert.equal(await page.evaluate(async body=>(await fetch('/api/delete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})).status,{id:planned,version,future:true}),200)
  console.log(engine,'· Neue Version: Uhr läuft weiter, nach dem Versand lädt die App neu OK')
 
  // A card on its way is never cancelled, even from another tab.
