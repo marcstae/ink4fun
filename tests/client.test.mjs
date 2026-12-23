@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {runInNewContext} from 'node:vm'
-import {call} from '../src/lib/client.ts'
+import {call,sending} from '../src/lib/client.ts'
 
 test('uploads get more time than small requests',async t=>{
  const limits=[]
@@ -11,7 +11,20 @@ test('uploads get more time than small requests',async t=>{
  await call('state')
  await call('skip',{phase:0})
  await call('publish',{data:'A'.repeat(563840)})
- assert.deepEqual(limits,[35000,35000,120000])
+ assert.deepEqual(limits,[15000,35000,120000])
+})
+test('only running uploads count as sending',async t=>{
+ let answer
+ t.mock.method(globalThis,'fetch',()=>new Promise((resolve,reject)=>answer={resolve,reject}))
+ const poll=call('state')
+ assert.equal(sending(),false)
+ answer.resolve(Response.json({}));await poll
+ const first=call('publish',{data:''}),done=answer,second=call('publish',{data:''})
+ assert.equal(sending(),true)
+ done.resolve(Response.json({}));await first
+ assert.equal(sending(),true)
+ answer.reject(new TypeError('offline'));await assert.rejects(second)
+ assert.equal(sending(),false)
 })
 test('the service worker replaces server errors on the start page only',async()=>{
  const listeners={},page=new Response('offline')

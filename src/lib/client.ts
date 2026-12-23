@@ -3,15 +3,21 @@ export class AppError extends Error{
  constructor(message:string,status=0){super(message);this.status=status}
 }
 export const message=(error:unknown)=>error instanceof Error?error.message:'Das hat nicht geklappt.'
+let posts=0
+// A reload would cancel whatever is still on its way to the server.
+export const sending=()=>posts>0
 export async function request(path:string,body?:unknown){
  let res
  const data=body===undefined?undefined:JSON.stringify(body)
+ if(data)posts++
  try{
   // A card has more than half a megabyte, a sticker up to eleven. Weak mobile networks need longer for that.
-  res=await fetch('/api/'+path,{cache:'no-store',redirect:'error',signal:AbortSignal.timeout(data&&data.length>1e5?120000:35000),
+  // The next poll waits for the running one, so a poll that hangs has to end soon.
+  res=await fetch('/api/'+path,{cache:'no-store',redirect:'error',signal:AbortSignal.timeout(data&&data.length>1e5?120000:path==='state'?15000:35000),
    ...(path==='state'?{headers:{'X-Widget-Catalog':'2'}}:{}),
    ...(data?{method:'POST',headers:{'Content-Type':'application/json'},body:data}:{})})
  }catch{throw new AppError('Keine Verbindung. Bitte erneut versuchen.')}
+ finally{if(data)posts--}
  if(!res.ok){
   const data=await res.json().catch(()=>null)
   throw new AppError(data?.error||'Das hat nicht geklappt.',res.status)

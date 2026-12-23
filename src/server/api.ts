@@ -142,9 +142,12 @@ async function route(req:Request,parts:string[]){
   }
   if(action==='settings'||action==='display-preview'){
    const q=await json(req)
-   const order=(q.settings as Partial<Account['settings']>|undefined)?.order
-   if(Array.isArray(order)&&widgets.some(k=>!order.includes(k)))
-    throw new Problem(409,'Bitte die App neu öffnen. Die Auswahl der Widgets wurde erweitert.')
+   const sent=q.settings as Partial<Account['settings']>|undefined,order=sent?.order
+   if(Array.isArray(order)&&widgets.some(k=>!order.includes(k))){
+    // A page from an earlier release does not know every widget. The stored choice stays for the others.
+    const stored=storedSettings((await rpc<Account>('state',{session})).settings)
+    q.settings={...stored,...sent,order:[...order,...stored.order.filter(k=>!order.includes(k))]}
+   }
    const settings=settingsOf(q.settings)
    if(settings.calendarSource==='shared'){
     check(q.calendar===undefined)

@@ -1,4 +1,4 @@
-import {useCallback,useEffect,useRef,useState} from 'react'
+import {useCallback,useEffect,useRef,useState,type RefObject} from 'react'
 import {ArrowLeft,ArrowRight,Sticker,Layers,ZoomIn,ZoomOut,Brush,CalendarClock,Check,ChevronDown,ChevronUp,Ellipsis,Expand,Eye,Eraser,GalleryVerticalEnd,Hand,Heart,Highlighter,ImagePlus,Image as ImageIcon,LoaderCircle,Minimize2,PenLine,Plus,Redo2,RotateCw,Send,SlidersHorizontal,SquarePen,Trash2,Type,Undo2,ArrowDown,ArrowUp,Download} from 'lucide-react'
 import {recipient,nameOf,other,giftId,isBuiltIn,stickerCatalog,fallbackCategory,type Account,type Entry} from '../lib/model.ts'
 import {base64,call,imageUrl,message,uid} from '../lib/client.ts'
@@ -24,6 +24,7 @@ const pens=[
 type Mode='stickers'|'preview'|'schedule'|'share'|'menu'|'clear'|'options'|'pens'|'download'
 interface Props{
  account:Account;edit?:Entry;focus:boolean;setFocus:(value:boolean)=>void
+ touched:RefObject<boolean>;unsafe:(value:boolean)=>void
  done:(status:string,keepDraft?:boolean)=>void;cancel:()=>void;help:()=>void
 }
 export default function Editor(props:Props){
@@ -48,13 +49,14 @@ export default function Editor(props:Props){
  return start?<Studio {...props} start={start} storageKey={key} failed={failed}/>:<div className="loading"><LoaderCircle/></div>
 }
 
-function Studio({start,storageKey,failed,account,edit,focus,setFocus,done,cancel,help}:Props&{start:Draft;storageKey:string;failed:boolean}){
+function Studio({start,storageKey,failed,account,edit,focus,setFocus,touched,unsafe,done,cancel,help}:Props&{start:Draft;storageKey:string;failed:boolean}){
  const {me,phase,entries,time}=account
  const first=phase===0,opening=phase<4,partner=nameOf(other(me))
  const [draft,setDraft]=useState(start)
  const sheet=draft.sheet
  const undoList=useRef<Sheet[]>(start.inserted?[{...start.sheet,stickers:start.sheet.stickers.filter(s=>s.id!==start.inserted)}]:[]),redoList=useRef<Sheet[]>([])
  const [storageError,setStorageError]=useState(failed)
+ const unread=useRef(failed),newest=useRef(start)
  const [hasInk,visible]=useState(false)
  const [tool,setTool]=useState<Tool>(first?'pen':start.inserted?'sticker':'fine')
  const [activeSticker,selectSticker]=useState(start.inserted)
@@ -93,11 +95,33 @@ function Studio({start,storageKey,failed,account,edit,focus,setFocus,done,cancel
   img.decode().then(()=>{if(alive)setImage(img)}).catch(()=>{if(alive)setMissing(true)})
   return ()=>{alive=false;if(photo)URL.revokeObjectURL(src)}
  },[id,photo,attempt])
- const put=useCallback((next:Sheet)=>{
-  const d=initial(next)
-  setDraft(d);setPacked(undefined);setError('')
-  void saveDraft(storageKey,d).then(()=>setStorageError(false)).catch(()=>setStorageError(true))
+ useEffect(()=>{
+  unsafe(storageError)
+  return ()=>unsafe(false)
+ },[storageError,unsafe])
+ useEffect(()=>()=>{touched.current=false},[touched])
+ const keep=useCallback(async()=>{
+  if(unread.current){
+   // The stored drawing could not be read at the start. Look again before the first save would replace it.
+   const stored=(await loadDraft(storageKey))?.sheet
+   if(stored)await Promise.all(stored.stickers.map(s=>loadSticker(s.image)))
+   if(!unread.current)return
+   unread.current=false
+   if(stored){
+    const {base,lines,texts,stickers}=newest.current.sheet
+    undoList.current=[stored];redoList.current=[]
+    newest.current=initial({base:base||stored.base,lines:[...stored.lines,...lines],texts:[...stored.texts,...texts],stickers:[...stored.stickers,...stickers]})
+    setDraft(newest.current);setPacked(undefined)
+   }
+  }
+  await saveDraft(storageKey,newest.current)
  },[storageKey])
+ const put=useCallback((next:Sheet)=>{
+  touched.current=true
+  newest.current=initial(next)
+  setDraft(newest.current);setPacked(undefined);setError('')
+  void keep().then(()=>setStorageError(false),()=>setStorageError(true))
+ },[keep,touched])
  const commit=useCallback((next:Sheet)=>{
   if(locked.current)return
   undoList.current.push(sheet)
@@ -180,7 +204,7 @@ function Studio({start,storageKey,failed,account,edit,focus,setFocus,done,cancel
      setMode(undefined);setCategory(motif.category);put(sheet);done('Sticker für euch beide gespeichert.',true);return
     }
    }
-   await saveDraft(storageKey).catch(()=>setStorageError(true))
+   if(!unread.current)await saveDraft(storageKey).catch(()=>setStorageError(true))
    setMode(undefined);setFocus(false)
    done(edit?'Geplante Karte geändert.':due?'Karte geplant.':'An '+partner+' gesendet.')
   }catch(e){setError(message(e))}
@@ -232,7 +256,7 @@ function Studio({start,storageKey,failed,account,edit,focus,setFocus,done,cancel
  </div>
  const errors=<>{error&&<p role="alert" className="error">{error}</p>}</>
  return <main className={'studio '+(first?'first ':'')+(left?'left-hand ':'')+(focus?'focus ':'')+(opening?'opening ':'')+(tool==='photo'||tool==='sticker'?'adjust-photo':'')}
-  onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();void addPhoto(e.dataTransfer.files[0])}}>
+  onPointerDownCapture={()=>{touched.current=true}} onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();void addPhoto(e.dataTransfer.files[0])}}>
   <input hidden ref={file} type="file" accept={photoTypes} onChange={e=>void addPhoto(e.target.files?.[0])}/>
   <div className="studio-top">
    {edit&&<IconButton label="Zurück zur Planung" onClick={cancel}><ArrowLeft/></IconButton>}

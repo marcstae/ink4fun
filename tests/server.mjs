@@ -213,6 +213,16 @@ await send('settings',sender,{settings,calendar:'http://127.0.0.1/private'}, {},
   await send('settings',sender,{settings:pair,previousPins:pair.pinned.toReversed()})
   await send('settings',sender,{settings:pair,previousPins:['agenda','news']},{},409)
   await send('settings',sender,{settings:{...defaults},calendar:'',previousPins:saved.settings.pinned},{},409)
+  // After a rollback the row can still contain a pinned widget that this release does not know.
+  const people=new DatabaseSync(process.env.LOVE_DIR+'/pb_data/data.db',{timeout:5000})
+  const row=people.prepare('SELECT id,settings FROM love_people WHERE person=?').get(sender),raw=JSON.parse(row.settings)
+  const store=value=>people.prepare('UPDATE love_people SET settings=? WHERE id=?').run(JSON.stringify(value),row.id)
+  store({...raw,birthday:true,order:['birthday',...raw.order],pinned:['birthday',...raw.pinned]})
+  const rolledBack=(await state(sender)).settings
+  assert.deepEqual(rolledBack.pinned,pair.pinned)
+  await send('settings',sender,{settings:rolledBack,previousPins:rolledBack.pinned})
+  await send('settings',sender,{settings:rolledBack,previousPins:['agenda','news']},{},409)
+  store(raw);people.close()
   const afterConflict=await state(sender)
   assert.deepEqual(afterConflict.settings.pinned,pair.pinned)
   assert.equal(afterConflict.calendarSet,true)
@@ -378,7 +388,14 @@ console.log('Die erste Karte und ihre Antwort kommen auch bei schneller Folgepos
  assert.ok(own.settings.order.includes('climate'))
  const old=await read('state',sender)
  assert.ok(!old.settings.order.includes('climate'))
- await send('settings',sender,{settings:old.settings},{},409)
+ // A page from an earlier release leaves out what it does not know. Its own change counts, the rest stays.
+ const {climate:_,...known}=old.settings
+ await send('settings',sender,{settings:{...known,smart:!known.smart},previousPins:known.pinned})
+ const merged=(await state(sender)).settings
+ assert.equal(merged.climate,own.settings.climate)
+ assert.deepEqual(merged.order.toSorted(),own.settings.order.toSorted())
+ assert.equal(merged.smart,!known.smart)
+ await send('settings',sender,{settings:own.settings})
  assert.deepEqual((await state(sender)).settings,own.settings)
  assert.equal(own.climate.temperature,21.4)
  assert.equal(own.climate.humidity,43.2)

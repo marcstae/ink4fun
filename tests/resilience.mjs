@@ -24,6 +24,7 @@ const publish=(who,title)=>who.evaluate(async title=>{
  return (await fetch('/api/publish',{method:'POST',headers:{'Content-Type':'application/json'},body})).status
 },title)
 // Another release with a widget that this page does not know.
+const online=who=>who.evaluate(()=>window.dispatchEvent(new Event('online')))
 const release=s=>{s.build='next-release';s.settings.layout='both';s.settings.birthday=true;s.settings.order.push('birthday')}
 try{
  await page.locator('.paper').waitFor()
@@ -53,18 +54,60 @@ try{
  let loads=0
  page.on('load',()=>loads++)
  await change(release)
- await Promise.all([page.waitForEvent('load'),page.evaluate(()=>window.dispatchEvent(new Event('online')))])
- await page.unroute('**/api/state')
+ // The new page takes longer than the next poll. Meanwhile the old one must not draw the new data.
+ await page.route(origin+'/',async route=>{await delay(6000);await route.continue()})
+ await Promise.all([page.waitForEvent('load',{timeout:15000}),online(page)])
+ assert.deepEqual(page.errors,[])
+ await page.unroute(origin+'/');await page.unroute('**/api/state')
  await page.locator('.app').waitFor()
  await delay(4000)
  assert.equal(loads,1)
  assert.ok(await send.isEnabled(),'Der Entwurf bleibt nach dem Neuladen erhalten')
  console.log(engine,'· Neue Version: Zeichnung bleibt offen, andere Seiten laden einmal neu OK')
 
+ // A drawing nobody has touched since opening is stored and may reload.
+ const next=async patch=>{await page.unroute('**/api/state');await page.evaluate(()=>sessionStorage.clear());await change(patch)}
+ await next(release)
+ await Promise.all([page.waitForEvent('load'),online(page)])
+ await eventually(()=>send.isEnabled())
+ // The clock goes on while a drawing is open, so that planning suggests a time in the future.
+ await next(s=>{s.time-=864e5})
+ await online(page);await delay(700)
+ await line(page,[[400,60],[500,160]])
+ await next(s=>{delete s.build})
+ await online(page)
+ await page.getByText('Neue Version bereit').waitFor()
+ await click('Für später planen')
+ await button(dialog,'Planen').click()
+ await page.getByText('Karte geplant.').waitFor()
+ await page.waitForEvent('load',{timeout:20000})
+ await page.locator('.paper').waitFor()
+ console.log(engine,'· Neue Version: Uhr läuft weiter, nach dem Versand lädt die App neu OK')
+
+ // A card on its way is never cancelled, even from another tab.
+ await line(page,[[80,60],[200,160],[320,90]])
+ await eventually(()=>send.isEnabled())
+ await page.route('**/api/publish',async route=>{await delay(8000);await route.continue()})
+ const posts=(await state(page)).entries.length
+ await send.click()
+ await eventually(async()=>!await send.isEnabled())
+ await click('Post')
+ await next(release)
+ let uploaded=false
+ const answered=page.waitForResponse('**/api/publish',{timeout:20000}).then(r=>uploaded=r.ok())
+ await Promise.all([page.waitForEvent('load',{timeout:30000}).then(()=>assert.ok(uploaded,'Die App hat den Versand abgebrochen')),online(page),answered])
+ await page.unrouteAll({behavior:'ignoreErrors'})
+ assert.equal((await state(page)).entries.length,posts+1)
+ await line(page,[[80,60],[200,160],[320,90]])
+ await eventually(()=>send.isEnabled())
+ console.log(engine,'· Neue Version: laufender Versand wird fertig OK')
+
  // The connection to IndexedDB can disappear while the app is in the background.
  await page.addInitScript(()=>{
   const open=IDBFactory.prototype.open
-  let failures=Number(sessionStorage.getItem('failures')||0)
+  let failures=Number(sessionStorage.getItem('failures')||0),refusals=Number(sessionStorage.getItem('refusals')||0)
+  const {databases}=IDBFactory.prototype
+  IDBFactory.prototype.databases=function(){return refusals-->0?Promise.reject(new DOMException('Connection to Indexed Database server lost','UnknownError')):databases.call(this)}
   IDBFactory.prototype.open=function(...args){
    if(failures-->0)throw new DOMException('Connection to Indexed Database server lost','UnknownError')
    const request=open.apply(this,args)
@@ -86,7 +129,61 @@ try{
  assert.equal(await page.getByText('Lokales Sichern fehlgeschlagen').count(),0)
  await page.reload()
  await eventually(()=>send.isEnabled())
+
+ // If the drawing cannot be read at the start, the next stroke is added to it and does not replace it.
+ for(const [failures,refusals,count] of [[2,0,3],[1,1,4]]){
+  await page.evaluate(([failures,refusals])=>{sessionStorage.setItem('failures',failures);sessionStorage.setItem('refusals',refusals)},[failures,refusals])
+  await page.reload()
+  await page.getByText('Lokales Sichern fehlgeschlagen').waitFor()
+  assert.equal(await send.isEnabled(),false)
+  await page.evaluate(()=>sessionStorage.clear())
+  await line(page,[[400,260],[500,360],[620,290]])
+  await eventually(async()=>await strokes()===count)
+  assert.equal(await page.getByText('Lokales Sichern fehlgeschlagen').count(),0)
+  await click('Rückgängig')
+  await eventually(async()=>await strokes()===count-1)
+  await click('Wiederholen')
+  await eventually(async()=>await strokes()===count)
+ }
+ assert.deepEqual(await page.evaluate(async()=>(await indexedDB.databases()).map(d=>d.name)),['ink4fun'])
  console.log(engine,'· Entwurf nach fehlgeschlagener und verlorener Datenbankverbindung OK')
+
+ // Without local storage a drawing exists only on this page. The banner must not offer to throw it away.
+ const memory=await signIn(browser,sender,390,844,{serviceWorkers:'block'})
+ await memory.addInitScript(()=>{IDBFactory.prototype.open=()=>{throw new DOMException('No storage','UnknownError')}})
+ await memory.reload();await memory.locator('.paper').waitFor()
+ await line(memory,[[80,60],[200,160],[320,90]])
+ await memory.route('**/api/state',async route=>{
+  const response=await route.fetch()
+  await route.fulfill({response,json:{...await response.json(),build:'next-release'}}).catch(()=>{})
+ })
+ await online(memory)
+ await memory.getByText('Zeichnung zuerst senden oder das Bild sichern.').waitFor()
+ assert.equal(await button(memory,'Neu laden').count(),0)
+ assert.deepEqual(memory.errors,[]);await memory.close()
+
+ // The introduction goes on after sending, even if a release arrived in the meantime.
+ const guest=await signIn(browser,recipient,390,844,{serviceWorkers:'block'})
+ let phase=0,build
+ await guest.route('**/api/state',async route=>{
+  const response=await route.fetch(),json=await response.json()
+  await route.fulfill({response,json:{...json,phase,build:build||json.build,entries:json.entries.slice(0,0)}}).catch(()=>{})
+ })
+ await guest.route('**/api/publish',route=>{phase=1;return route.fulfill({json:{ok:true}})})
+ await online(guest)
+ await button(guest,'Herz zeichnen').click()
+ // The otters still load for a moment.
+ await delay(1000)
+ await line(guest,[[300,60],[400,160],[500,60]])
+ build='next-release'
+ await guest.getByText('Neue Version bereit').waitFor()
+ await guest.locator('.send').click()
+ await guest.locator('.studio').waitFor({state:'detached'})
+ await guest.waitForEvent('load',{timeout:15000})
+ await guest.locator('.app.gift').waitFor()
+ assert.equal(await guest.locator('.studio').count(),0)
+ assert.deepEqual(guest.errors,[]);await guest.close()
+ console.log(engine,'· Neue Version ohne lokalen Speicher und während der Einführung OK')
 
  // Answers slower than the polling interval still have to arrive.
  const partner=await signIn(browser,recipient)
@@ -149,9 +246,18 @@ try{
  assert.equal(await page.getByLabel('Passwort',{exact:true}).count(),0)
  await page.unroute('**/api/state')
  await page.locator('.app').waitFor({timeout:9000})
- await page.context().clearCookies()
+ // A session that the server refuses for good needs a new sign-in. The login page itself does not poll.
+ await page.route('**/api/state',route=>route.fulfill({status:403,json:{error:'Kein Zugang.'}}))
  await page.reload()
  await page.getByLabel('Passwort',{exact:true}).waitFor()
+ await page.unroute('**/api/state')
+ await page.context().clearCookies()
+ let polls=0
+ page.on('request',r=>{if(r.url().endsWith('/api/state'))polls++})
+ await page.reload()
+ await page.getByLabel('Passwort',{exact:true}).waitFor()
+ await delay(8000)
+ assert.equal(polls,1)
  console.log(engine,'· Störung beim Öffnen ohne erneute Anmeldung OK')
  assert.deepEqual(page.errors,[]);assert.deepEqual(partner.errors,[])
 
