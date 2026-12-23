@@ -200,6 +200,8 @@ npm run build
 npm run test:browser
 ```
 
+Bei jedem Push und Pull-Request führt [GitHub](../.github/workflows/test.yml) Typprüfung, Node-Tests und Build aus. Die Python- und Browsertests laufen nur lokal.
+
 Die [Browsertests](../tests/run.mjs) verwenden temporäre Datenbanken, zwei Browser und simulierte Displays. Dafür müssen die lokalen Ports 8243, 8244 und 3244 frei sein. Mit `CLOCK_TEST=1 npm run test:browser` wartet der Test zusätzlich bis zur nächsten geplanten Freigabe und kontrolliert die Empfangsbestätigung.
 
 Der [Anmeldetest](../tests/server.mjs) prüft, ob das zweite Konto und die Geräte während einer Anmeldepause erreichbar bleiben. Der [Geschenkablauf](../tests/flow.mjs) kontrolliert die Skriptfreigaben, den Offline-Cache und den Wiederanlauf in Chromium und WebKit. Die [Störungstests](../tests/resilience.mjs) prüfen langsame Netze, neue Versionen, Neustarts und eine verlorene Browser-Datenbank. Die [Entwurfstests](../tests/drafts.test.mjs) prüfen, dass nach einem Speicherfehler dieselbe Datenbank offen bleibt und der neueste Stand gewinnt. Die [Tests für die Bildverarbeitung](../tests/image-work.test.mjs) prüfen volle Warteschlangen, abgebrochene Anfragen und die Freigabe nach einem Fehler.
