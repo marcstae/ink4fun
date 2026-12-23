@@ -48,6 +48,36 @@ Ein grosser Bildauftrag und zwei Vorschauen können gleichzeitig laufen. Hochgel
 
 Prüfe im [Regelsimulator](https://developers.cloudflare.com/rules/simulator/) die App, `/api/device` und das Update-Manifest mit einem erlaubten und einem gesperrten Land. Frühere Ausnahmeregeln dürfen die Sperre für diese Ziele nicht überspringen. Teste anschliessend die App und die Geräte über ihre tatsächlichen Internetanschlüsse. Ein VPN oder Roaming kann die Länderzuordnung verändern. Die Anmeldung, Geräteschlüssel und Cloudflare Access bleiben erforderlich.
 
+### Eine Installation aktualisieren
+
+Zuerst Datenbank, Profil und private Dateien gemeinsam sichern. Danach den laufenden Webstand markieren und nur die Web-App ersetzen. Die Datenbank läuft dabei weiter.
+
+```sh
+docker tag "$(docker inspect -f '{{.Image}}' "$(docker compose ps -q web)")" ink4fun-web:previous
+docker compose build web
+docker compose up -d --no-build --wait --no-deps web
+```
+
+Der Name `ink4fun-web` gilt für den Compose-Projektnamen `ink4fun`. Bei einem anderen Projektnamen beginnt das Image entsprechend anders.
+
+**Änderungen unter `pb/`.** Die Hooks und Migrationen stecken im Datenbank-Image. Ein neuer Webdienst allein übernimmt sie nicht. Dafür nach einer frischen Sicherung zusätzlich die Datenbank neu bauen:
+
+```sh
+docker compose build db
+docker compose up -d --no-build --wait db
+```
+
+**Zurück zum vorigen Stand.** Die Datenbank bleibt, wie sie ist. So gehen später eingegangene Karten nicht verloren.
+
+```sh
+docker tag ink4fun-web:previous ink4fun-web:latest
+docker compose up -d --no-build --wait --no-deps web
+```
+
+Kennt der ältere Stand ein Widget noch nicht, lässt er es weg und zeigt die übrigen. Diese Nachsicht gibt es erst seit Dezember 2026. Ältere Stände weisen gespeicherte Einstellungen mit unbekannten Widgets ab.
+
+**Während der Einführung** weder aktualisieren noch zurückwechseln. Der Fortschritt steht zwar in der Datenbank und übersteht den Wechsel, die geöffnete App ist aber kurz unterbrochen.
+
 ### Eine bestehende Installation umbenennen
 
 1. Sichere zuerst die Datenbank, das Profil und die privaten Dateien. Ein neuer Compose-Projektname legt ein leeres Volume an. Behalte den bisherigen Projektnamen mit `docker compose -p <bisheriger-name>` bei oder übertrage das Volume bei gestoppten Diensten. Prüfe vor der Freigabe die Konten und die Post.
@@ -172,7 +202,7 @@ npm run test:browser
 
 Die [Browsertests](../tests/run.mjs) verwenden temporäre Datenbanken, zwei Browser und simulierte Displays. Dafür müssen die lokalen Ports 8243, 8244 und 3244 frei sein. Mit `CLOCK_TEST=1 npm run test:browser` wartet der Test zusätzlich bis zur nächsten geplanten Freigabe und kontrolliert die Empfangsbestätigung.
 
-Der [Anmeldetest](../tests/server.mjs) prüft, ob das zweite Konto und die Geräte während einer Anmeldepause erreichbar bleiben. Der [Geschenkablauf](../tests/flow.mjs) kontrolliert die Skriptfreigaben, den Offline-Cache und den Wiederanlauf in Chromium und WebKit. Die [Störungstests](../tests/resilience.mjs) prüfen langsame Netze, neue Versionen, Neustarts und eine verlorene Browser-Datenbank. Die [Tests für die Bildverarbeitung](../tests/image-work.test.mjs) prüfen volle Warteschlangen, abgebrochene Anfragen und die Freigabe nach einem Fehler.
+Der [Anmeldetest](../tests/server.mjs) prüft, ob das zweite Konto und die Geräte während einer Anmeldepause erreichbar bleiben. Der [Geschenkablauf](../tests/flow.mjs) kontrolliert die Skriptfreigaben, den Offline-Cache und den Wiederanlauf in Chromium und WebKit. Die [Störungstests](../tests/resilience.mjs) prüfen langsame Netze, neue Versionen, Neustarts und eine verlorene Browser-Datenbank. Die [Entwurfstests](../tests/drafts.test.mjs) prüfen, dass nach einem Speicherfehler dieselbe Datenbank offen bleibt und der neueste Stand gewinnt. Die [Tests für die Bildverarbeitung](../tests/image-work.test.mjs) prüfen volle Warteschlangen, abgebrochene Anfragen und die Freigabe nach einem Fehler.
 
 | Bereich | Einstieg in den Code |
 | --- | --- |
