@@ -193,7 +193,7 @@ Ein [Bildpaket](src/lib/panel.ts) belegt vor der Base64-Kodierung 422 880 Byte
 
 | Ort | Inhalt und Lebensdauer |
 | --- | --- |
-| Browser | [Entwürfe](src/lib/drafts.ts) bleiben im jeweiligen Browserprofil. Bis zu 60 [Vorschaubilder](src/ui/Thumbnail.tsx) lassen sich zwei Minuten lang im Arbeitsspeicher wiederverwenden. Der [Service Worker](public/sw.js) speichert nur öffentliche Ressourcen und die Offline-Seite. |
+| Browser | [Entwürfe](src/lib/drafts.ts) bleiben im jeweiligen Browserprofil. Trennt der Browser die Verbindung zu seinem Speicher, öffnet die App ihn erneut und sichert den neuesten Stand. Bis zu 60 [Vorschaubilder](src/ui/Thumbnail.tsx) lassen sich zwei Minuten lang im Arbeitsspeicher wiederverwenden. Der [Service Worker](public/sw.js) speichert nur öffentliche Ressourcen und die Offline-Seite. |
 | PocketBase | Das Docker-Volume `data` liegt im Container unter `/pb/pb_data`. In SQLite verknüpft `love_entries` Absender, Freigabezeit und Anzeigestatus mit dem Bild in `love_pictures`. `love_people` enthält pro Konto Einstellungen, Gerätestatus, das letzte gültige Messpaar und bis zu 28 Tage Akkuverlauf. |
 | Webdienst | Der Arbeitsspeicher hält zwischengespeicherte Quelldaten und bis zu zwölf Stunden Raumwerte für die Verlaufskurve. Nach einem Neustart füllt sich die Kurve mit neuen Messungen. Die App zeigt die Raumwerte jeweils nur im zugehörigen Konto. |
 | Rahmen | Im internen Flash liegen zwei Bildspeicher in LittleFS. Die Firmware vermerkt den aktiven Speicherplatz in NVS. Bei einem Netzausfall kann sie die letzte Karte nach einem Lüfttipp lokal wiederherstellen. Eine SD-Karte ist dafür entbehrlich. |
@@ -217,6 +217,7 @@ Der Browser erhält nach der Anmeldung ein Sitzungscookie. Jeder Rahmen hat eine
 | --- | --- |
 | Alina gibt fünfmal in einer Minute das falsche Passwort ein. | Beim nächsten Versuch sieht sie, wie lange sie warten muss. Marc kann sich weiterhin anmelden. Die Rahmen holen ihre Post wie gewohnt ab. |
 | Beide laden gleichzeitig grosse Bilder hoch. | Der Server verarbeitet die Uploads nacheinander. [Vorschauen](src/server/image-work.ts) haben eigene Plätze. Die Rahmen rufen ihre Karten unabhängig von beiden Warteschlangen ab. |
+| Während jemand zeichnet, erscheint eine neue Version. | Die App lädt sich erst neu, wenn kein Versand läuft und nichts Ungespeichertes offen ist. Uhr und Einführung laufen bis dahin weiter. |
 | Das Handy verliert die Verbindung. | Der [Service Worker](public/sw.js) zeigt beim nächsten Öffnen die Offline-Seite. Im App-Cache liegen nur diese Seite, drei Symbole und die Otterillustration. Angefangene Zeichnungen bleiben separat im lokalen Entwurfsspeicher. |
 
 In der privaten Installation lässt Cloudflare für App, Rahmen und Firmware-Updates nur **Schweizer IP-Adressen** zu. Unterwegs ist entscheidend, über welches Land die Verbindung ins Internet geht. Die [eigene Installation](docs/aufbau.md#schutz-im-laufenden-betrieb) lässt sich auch ohne Länderfilter betreiben.

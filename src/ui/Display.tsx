@@ -1,6 +1,6 @@
-import {useEffect,useRef,useState,type PointerEvent} from 'react'
+import {useEffect,useRef,useState,type PointerEvent,type RefObject} from 'react'
 import {ArrowDown,ArrowUp,ArrowUpDown,GripVertical,ChevronLeft,BatteryLow,Battery,Mail,Images,Download,Thermometer,CalendarDays,CloudSun,Eye,Mountain,BusFront,Newspaper,RefreshCw,Save,Snowflake,CalendarHeart,PawPrint,Telescope,Map,MapPinned,Fuel,MountainSnow,Waves,CableCar,Repeat2,ChevronDown,ChevronRight,WifiOff,Moon,Plug,Radio,BookOpen,Pin,Clock3} from 'lucide-react'
-import {swissTime,widgetTitles,widgetLimit,validFuel,liveContact,type Account,type Settings,type Widget} from '../lib/model.ts'
+import {swissTime,widgetTitles,widgetLimit,validFuel,required,incomplete,liveContact,type Account,type Settings,type Widget} from '../lib/model.ts'
 import {call,readable,request,message} from '../lib/client.ts'
 import {WidgetOptions,type Stories} from './WidgetOptions.tsx'
 import {Dialog,IconButton} from './common.tsx'
@@ -211,8 +211,8 @@ function settingsKey(s:Settings){
 }
 
 // Both tabs edit the same draft, including an unsaved calendar link and weather location.
-export default function Display({account,widgets,editWidgets,offline,done}:{
- account:Account;widgets:boolean;editWidgets:()=>void;offline:boolean;done:(message:string)=>void
+export default function Display({account,widgets,editWidgets,offline,unsaved,done}:{
+ account:Account;widgets:boolean;editWidgets:()=>void;offline:boolean;unsaved:RefObject<boolean>;done:(message:string)=>void
 }){
  const [s,set]=useState<Settings>(account.settings)
  const [saved,markSaved]=useState(account.settings)
@@ -247,6 +247,10 @@ export default function Display({account,widgets,editWidgets,offline,done}:{
   avalanche:s.avalancheRegion||'Warnregion wählen',ski:s.resort||'Gebiet wählen',water:s.waterStation||'Messstelle wählen',
   climate:'Temperatur und Luftfeuchte'}
  const change=(patch:Partial<Settings>)=>{set({...s,...patch});preview('');fail('')}
+ useEffect(()=>{
+  unsaved.current=dirty
+  return ()=>{unsaved.current=false}
+ },[dirty,unsaved])
  // A second device can change the pins while this tab stays open.
  useEffect(()=>{
   if(dirty||busy||pinStep==='edit'||pinStep==='save'||settingsKey(account.settings)===settingsKey(saved))return
@@ -290,18 +294,12 @@ export default function Display({account,widgets,editWidgets,offline,done}:{
  async function save(sample:boolean,selection?:Widget[]){
   if(busy||!sample&&!canSave)return
   const calendar=shared?undefined:link?.trim()
-  if(s.departures&&!isFull&&!s.stationId)return missing('departures','Bitte eine Haltestelle auswählen.')
-  if(s.snow&&!isFull&&!s.snowId)return missing('snow','Bitte eine SLF-Messstation auswählen.')
+  const key=isFull?undefined:incomplete(s)
+  if(key)return missing(key,required[key]![1])
   if(s.agenda&&!isFull){
    if(shared&&!account.sharedCalendarSet)return missing('agenda','Der gemeinsame Kalender ist nicht eingerichtet.')
    if(!shared&&!calendar&&(!account.calendarSet||calendar===''))return missing('agenda','Bitte den Kalenderlink eintragen oder das Widget ausschalten.')
   }
-  if(s.countdown&&!isFull&&(!s.event.trim()||!s.eventDate))return missing('countdown','Bitte ein Ereignis und ein Datum eintragen.')
-  if(s.votes&&s.level==='town'&&!s.townId&&!isFull)return missing('votes','Bitte eine Gemeinde auswählen.')
-  if(s.water&&!s.waterId&&!isFull)return missing('water','Bitte eine Messstelle auswählen.')
-  if(s.ski&&!s.skiId&&!isFull)return missing('ski','Bitte ein Skigebiet auswählen.')
-  if(s.avalanche&&!s.avalancheId&&!isFull)return missing('avalanche','Bitte eine Warnregion auswählen.')
-  if(s.fuel&&s.compare&&!isFull&&!validFuel(s))return missing('fuel','Bitte Strecke, Verbrauch und Tankmenge prüfen.')
   if(!sample&&!selection&&!isFull&&overflow&&pinStep!=='done'&&s.order.some(k=>s[k]!==saved[k])){
    preview('');pin('save');return
   }

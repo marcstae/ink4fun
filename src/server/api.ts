@@ -1,10 +1,11 @@
 import {readFile} from 'node:fs/promises'
 import sharp from 'sharp'
-import {appOrigin,authenticate,check,config,createSession,json,lockCalendar,Problem,rpc,settingsOf,sha,verifyOrigin} from './security.ts'
+import {appOrigin,authenticate,check,config,createSession,json,lockCalendar,Problem,rpc,settingsOf,sha,storedSettings,verifyOrigin} from './security.ts'
 import {finishLogin,loginRedirect} from './pocketid.ts'
 import {type Account,type Device,type Widget,defaults,widgets,widgetLimit,isBuiltIn,categoryKey,fallbackCategory,liveContact} from '../lib/model.ts'
 import {block,packSize,valid} from '../lib/panel.ts'
 import {assetPack,assetPath,decodePack,imagePack,includedUploads,preview} from './render.ts'
+import {build} from './build.ts'
 import {device,nextCheck} from './device.ts'
 import {airReceipt,airSeconds} from './air.ts'
 import {runtimeHours} from './battery.ts'
@@ -91,7 +92,7 @@ async function route(req:Request,parts:string[]){
  if(!post){
   if(action==='state'||action==='headlines'){
    const {batteryLog,recipient,indoor,...me}=await rpc<Omit<Account,'climate'>&Room&{batteryLog:string;recipient:Receiver}>('state',{session})
-   const settings=settingsOf(me.settings)
+   const settings=storedSettings(me.settings)
    if(action==='state'){
     me.entries=me.entries.filter(e=>e.kind!=='motif'||!includedUploads.has(e.id))
     const d=me.device
@@ -114,7 +115,7 @@ async function route(req:Request,parts:string[]){
      settings.order=settings.order.filter(k=>k!=='climate')
      settings.pinned=settings.pinned.filter(k=>k!=='climate')
     }
-    return Response.json({...me,settings,sharedCalendarSet,climate})
+    return Response.json({...me,settings,sharedCalendarSet,climate,build})
    }
    const widget=new URL(req.url).searchParams.get('widget')
    const show=(key:Widget)=>widget?widget===key:settings.layout!=='full'&&settings[key]
@@ -141,9 +142,12 @@ async function route(req:Request,parts:string[]){
   }
   if(action==='settings'||action==='display-preview'){
    const q=await json(req)
-   const order=(q.settings as Partial<Account['settings']>|undefined)?.order
-   if(Array.isArray(order)&&order.length===16&&!order.includes('climate'))
-    throw new Problem(409,'Bitte die App neu öffnen. Die Auswahl der Widgets wurde erweitert.')
+   const sent=q.settings as Partial<Account['settings']>|undefined,order=sent?.order
+   if(Array.isArray(order)&&widgets.some(k=>!order.includes(k))){
+    // A page from an earlier release does not know every widget. The stored choice stays for the others.
+    const stored=storedSettings((await rpc<Account>('state',{session})).settings)
+    q.settings={...stored,...sent,order:[...order,...stored.order.filter(k=>!order.includes(k))]}
+   }
    const settings=settingsOf(q.settings)
    if(settings.calendarSource==='shared'){
     check(q.calendar===undefined)
@@ -167,8 +171,9 @@ async function route(req:Request,parts:string[]){
   }
   if(action==='cutout'||action==='publish'){
    await rpc('identity',{session})
+   // Read first: a phone that loses its signal must not hold the slot of the other person.
+   const q=await json(req,11200000)
    return processUpload(req.signal,async()=>{
-    const q=await json(req,11200000)
     if(action==='cutout')return media(await uploadedSticker(q.sticker,true),'image/webp')
     const {request,kind,title}=q
     check(typeof request==='string'&&/^[a-zA-Z0-9-]{20,64}$/.test(request))
@@ -210,11 +215,17 @@ async function route(req:Request,parts:string[]){
 export async function handle(req:Request,parts:string[]){
  try{
   const response=await route(req,parts)
-  response.headers.set('Cache-Control','private, no-store, no-transform')
+  // The app polls JSON, so proxies may compress it. Pictures and everything for the frames arrive untouched.
+  const compress=parts[0]!=='device'&&response.headers.get('Content-Type')?.includes('json')
+  response.headers.set('Cache-Control','private, no-store'+(compress?'':', no-transform'))
   return response
  }catch(error){
   const known=error instanceof Problem
-  if(!known)console.error('ink4fun request failed',error instanceof Error?error.name:'error')
+  if(!known){
+   // Messages can contain private links or content. Route, type and code are enough to find the cause.
+   const {name='error',code='',cause}=(error||{}) as {name?:string;code?:string;cause?:{code?:string}}
+   console.error('ink4fun request failed',req.method,/^[a-z-]{1,20}$/.test(parts[0])?parts[0]:'?',name,cause?.code||code)
+  }
   const headers=new Headers({'Cache-Control':'no-store'})
   if(known&&error.retryAfter)headers.set('Retry-After',String(error.retryAfter))
   return Response.json({error:known?error.message:'Vorübergehend nicht erreichbar. Bitte erneut versuchen.'},{status:known?error.status:503,headers})

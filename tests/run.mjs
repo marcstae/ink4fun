@@ -41,6 +41,7 @@ async function testSuite(n,web){
     await run('tests/studio.mjs',{ENGINE})
     await run('tests/widget-ui.mjs',{ENGINE})
     await run('tests/climate-ui.mjs',{ENGINE})
+    await run('tests/resilience.mjs',{ENGINE})
    }
   }else await run('tests/server.mjs')
  }finally{

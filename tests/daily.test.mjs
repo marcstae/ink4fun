@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import sharp from 'sharp'
 import {defaults,widgets,displayLayout,cantons} from '../src/lib/model.ts'
 import {eligibleWidgets,todayOrder} from '../src/lib/visibility.ts'
-import {settingsOf} from '../src/server/security.ts'
+import {settingsOf,storedSettings} from '../src/server/security.ts'
 import {decorate,displayFrame,widgetMarkup,widgetSlots} from '../src/server/widgets.ts'
 import {peakFor,withVisibleWidgets} from '../src/server/sources.ts'
 import {detailTile} from '../src/server/tiles.ts'
@@ -106,15 +106,15 @@ test('retired widgets disappear from saved schedules without changing the remain
  const order=widgets.toReversed()
  const old={layout:'both',order:['warnings',...order,'waste'],waste:true,warnings:true,agenda:true,news:true,
   when:{waste:'eve',warnings:'data'},rotate:['waste','warnings']}
- const next=settingsOf(old)
+ const next=storedSettings(old)
  assert.deepEqual(next.order,order)
  assert.deepEqual(next.pinned,['agenda'])
  assert.deepEqual(settingsOf(next),next)
  assert.ok(!next.smart&&!('waste' in next)&&!('warnings' in next))
- assert.deepEqual(settingsOf({...old,pinned:[]}).pinned,[])
- assert.deepEqual(settingsOf({...old,pinned:['news','weather']}).pinned,['news'])
- for(const pinned of [null,{},'agenda',['waste'],['invalid'],['news','news'],widgets.slice(0,5)])assert.throws(()=>settingsOf({...old,pinned}))
- for(const invalid of [null,{},[...order,'bad'],[...order.slice(1),order[1]]])assert.throws(()=>settingsOf({...old,order:invalid}))
+ assert.deepEqual(storedSettings({...old,pinned:[]}).pinned,[])
+ assert.deepEqual(storedSettings({...old,pinned:['news','weather','waste']}).pinned,['news'])
+ for(const pinned of [null,{},'agenda',['waste'],['invalid'],['news','news'],widgets.slice(0,5)])assert.throws(()=>settingsOf({...next,pinned}))
+ for(const invalid of [null,{},[...order,'bad'],[...order.slice(1),order[1]]])assert.throws(()=>settingsOf({...next,order:invalid}))
 })
 test('pins reserve slots in either selection mode even on source failure, until the event has passed',async()=>{
  const s={...chosen('trip','peak','news','animal','agenda','water','countdown'),pinned:['water','agenda','countdown'],eventDate:'2026-12-17'}

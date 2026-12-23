@@ -118,7 +118,7 @@ function handle(app,q,now){
  if(command==='settings'){
    if(q.previousPins){
      const saved=JSON.parse(self.getString('settings')||'{}')
-     const pins=(saved.pinned||(saved.agenda?['agenda']:[])).filter(k=>saved[k])
+     const pins=(saved.pinned||(saved.agenda?['agenda']:[])).filter(k=>saved[k]&&q.settings.order.includes(k))
      if(pins.length!==q.previousPins.length||pins.some(k=>!q.previousPins.includes(k)))
        return fail(409,'Die angehefteten Widgets wurden auf einem anderen Gerät geändert. Öffne «Display» erneut.')
    }

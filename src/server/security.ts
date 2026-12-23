@@ -1,7 +1,7 @@
 import {readFileSync} from 'node:fs'
 import path from 'node:path'
 import {createHash, createHmac, scrypt, timingSafeEqual, randomBytes, createCipheriv,createDecipheriv} from 'node:crypto'
-import {sender,recipient,isPerson,defaults,widgets,symbols,cantons,widgetLimit,validDay,validFuel,type Person,type Settings,type Widget} from '../lib/model.ts'
+import {sender,recipient,isPerson,defaults,widgets,symbols,cantons,widgetLimit,validDay,validFuel,required,incomplete,type Person,type Settings,type Widget} from '../lib/model.ts'
 import type {PocketID} from './pocketid.ts'
 type UserConfig={salt:string;password:string;device:string}
 type ServerConfig={internal:string;proofKey:string;calendarKey:string;sharedCalendar?:string;users:Record<Person,UserConfig>;pocketId?:PocketID}
@@ -111,25 +111,21 @@ export function unlockCalendar(value:string){
  dec.setAuthTag(all.subarray(12,28))
  return Buffer.concat([dec.update(all.subarray(28)),dec.final()]).toString()
 }
+// Saved settings can come from an earlier or a later release. Keep the known widgets in their
+// order and append the others, so that a new widget never locks out the app or a display.
+export function storedSettings(input:unknown){
+ const saved=input as Record<string,unknown>
+ const known=(list:unknown)=>Array.isArray(list)?widgets.filter(k=>list.includes(k)).sort((a,b)=>list.indexOf(a)-list.indexOf(b)):[]
+ // The mountain of the day replaced Wikipedia.
+ const wiki=typeof saved.wiki==='boolean'
+ const order=known(wiki&&Array.isArray(saved.order)?saved.order.map(k=>k==='wiki'?'peak':k):saved.order)
+ return settingsOf({...saved,...wiki?{peak:saved.wiki,region:''}:{},order:[...order,...widgets.filter(k=>!order.includes(k))],
+  ...saved.pinned?{pinned:known(saved.pinned)}:{}})
+}
 export function settingsOf(input:unknown):Settings{
  check(!!input&&typeof input==='object'&&!Array.isArray(input))
- const s={...defaults,...input} as Settings&{wiki?:boolean;when?:Partial<Record<Widget,string>>;rotate?:Widget[]}
- // Keep the relative order of existing displays when retiring a widget.
+ const s={...defaults,...input} as Settings&{when?:Partial<Record<Widget,string>>;rotate?:Widget[]}
  const retired=(k:string)=>k==='waste'||k==='warnings'
- if(Array.isArray(s.order))s.order=s.order.filter(k=>!retired(k))
- if(typeof s.wiki==='boolean'&&Array.isArray(s.order)&&s.order.length===4&&s.order.some((k:string)=>k==='wiki')){
-  Object.assign(s,{peak:s.wiki,departures:false,region:'',station:'',stationId:'',
-   order:[...s.order.map((k:string)=>k==='wiki'?'peak':k),'departures']})
- }
- if(Array.isArray(s.order)&&s.order.length===5&&!s.order.includes('snow')&&s.snow!==true){
-  Object.assign(s,{snow:false,snowId:'',snowStation:'',order:[...s.order,'snow']})
- }
- if(Array.isArray(s.order)&&s.order.length===6&&widgets.slice(0,6).every(k=>s.order.includes(k))&&widgets.slice(6).every(k=>!s[k])){
-  s.order=[...s.order,...widgets.slice(6)]
- }
- if(Array.isArray(s.order)&&s.order.length===widgets.length-1&&!s.order.includes('climate')&&!s.climate){
-  s.order=[...s.order,'climate']
- }
  check(['full','bottom','both','right'].includes(s.layout))
  check(s.calendarSource==='personal'||s.calendarSource==='shared')
  check([...widgets.map(k=>s[k]),s.busy,s.smart,s.climateCoach].every(v=>typeof v==='boolean'))
@@ -137,9 +133,7 @@ export function settingsOf(input:unknown):Settings{
  check(typeof s.location==='string'&&s.location.length<=60&&!!s.location.trim())
  check(typeof s.region==='string'&&s.region.length<=90&&typeof s.station==='string'&&s.station.length<=100)
  check(typeof s.stationId==='string'&&(!s.stationId||/^\d{6,9}$/.test(s.stationId)))
- check(!s.departures||s.layout==='full'||(s.stationId&&s.station.trim()),'Bitte eine Haltestelle auswählen.')
  check(typeof s.snowStation==='string'&&s.snowStation.length<=120&&typeof s.snowId==='string'&&(!s.snowId||/^[A-Z0-9]{3,8}$/.test(s.snowId)))
- check(!s.snow||s.layout==='full'||(s.snowId&&s.snowStation.trim()),'Bitte eine SLF-Messstation auswählen.')
  check(Array.isArray(s.order)&&s.order.length===widgets.length&&widgets.every(k=>s.order.includes(k)))
  if(!Object.hasOwn(input,'pinned')&&s.agenda)s.pinned=['agenda']
  check(Array.isArray(s.pinned)&&s.pinned.length<=widgetLimit&&new Set(s.pinned).size===s.pinned.length&&s.pinned.every(k=>widgets.includes(k)))
@@ -155,16 +149,15 @@ export function settingsOf(input:unknown):Settings{
   s.smart=chosen.length>widgetLimit||chosen.some(k=>rotate.includes(k)||!!when[k]&&when[k]!=='always')
  }
  check(typeof s.event==='string'&&s.event.length<=48&&(s.eventDate===''||validDay(s.eventDate)&&s.eventDate.startsWith('20')))
- check(!s.countdown||s.layout==='full'||(s.event.trim()&&s.eventDate),'Bitte einen Namen und ein Datum wählen.')
  check(typeof s.symbol==='string'&&Object.hasOwn(symbols,s.symbol)&&['otter','duck','both'].includes(s.pet))
  check(typeof s.compare==='boolean'&&validFuel(s),'Bitte Strecke, Verbrauch und Tankmenge prüfen.')
  check(['ch','canton','town'].includes(s.level)&&cantons.includes(s.canton))
  check(typeof s.skiId==='string'&&(!s.skiId||/^[a-z0-9-]{1,85}-\d{1,5}$/.test(s.skiId))&&typeof s.resort==='string'&&s.resort.length<=90)
- check(!s.ski||s.layout==='full'||(s.skiId&&s.resort.trim()),'Bitte ein Skigebiet auswählen.')
- for(const [id,label,required] of [[s.townId,s.town,s.votes&&s.level==='town'],[s.waterId,s.waterStation,s.water],[s.avalancheId,s.avalancheRegion,s.avalanche]] as const){
+ for(const [id,label] of [[s.townId,s.town],[s.waterId,s.waterStation],[s.avalancheId,s.avalancheRegion]]){
   check(typeof id==='string'&&(!id||/^\d{1,6}$/.test(id))&&typeof label==='string'&&label.length<=90)
-  check(!required||s.layout==='full'||(id&&label.trim()),'Bitte einen Eintrag aus der Suche auswählen.')
  }
+ const key=incomplete(s)
+ check(!key,key&&required[key]![1])
  const normalized=Object.fromEntries(Object.keys(defaults).map(k=>[k,s[k as keyof Settings]])) as unknown as Settings
  check(JSON.stringify(normalized).length<=2400,'Die Bezeichnungen sind zu lang. Bitte den Namen des Countdowns kürzen.')
  return normalized

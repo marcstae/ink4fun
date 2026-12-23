@@ -2,11 +2,24 @@ import {sender,recipient,nameOf,other} from '../src/lib/model.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {generateKeyPairSync,privateDecrypt,createHash,scryptSync} from 'node:crypto'
-import {existsSync,mkdtempSync,readFileSync,writeFileSync,rmSync,statSync} from 'node:fs'
+import {copyFileSync,existsSync,mkdirSync,mkdtempSync,readFileSync,writeFileSync,rmSync,statSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {execFileSync} from 'node:child_process'
 
+test('the sticker catalogue can grow but always contains the greeting',t=>{
+ const root=mkdtempSync(join(tmpdir(),'e2l-profile-'))
+ t.after(()=>rmSync(root,{recursive:true,force:true}))
+ mkdirSync(join(root,'tools'));mkdirSync(join(root,'pb/pb_hooks'),{recursive:true})
+ copyFileSync('tools/profile.mjs',join(root,'tools/profile.mjs'))
+ const profile=JSON.parse(readFileSync('pb/pb_hooks/profile.example.json'))
+ const valid=count=>{
+  const stickers=Array.from({length:count},(_,i)=>['Sticker '+i,'Tiere'])
+  writeFileSync(join(root,'pb/pb_hooks/profile.json'),JSON.stringify({...profile,stickers}))
+  try{execFileSync(process.execPath,[join(root,'tools/profile.mjs')],{stdio:'pipe'});return true}catch{return false}
+ }
+ assert.deepEqual([23,24,28,29,99,100].map(valid),[false,true,true,true,true,false])
+})
 test('Only the invitation recipient can open the online credentials',t=>{
  const root=mkdtempSync(join(tmpdir(),'e2l-setup-'))
  t.after(()=>rmSync(root,{recursive:true,force:true}))

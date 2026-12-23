@@ -9,7 +9,7 @@ import {syncThumbnails} from '../ui/Thumbnail.tsx'
 import Collection from '../ui/Collection.tsx'
 import Display,{powerLabel} from '../ui/Display.tsx'
 import {Dialog,IconButton,Logo} from '../ui/common.tsx'
-import {AppError,call,imageUrl,message} from '../lib/client.ts'
+import {AppError,call,imageUrl,message,sending} from '../lib/client.ts'
 import {draftKey,initial,loadDraft,saveDraft} from '../lib/drafts.ts'
 import {empty} from '../lib/drawing.ts'
 import {addSticker} from '../lib/stickers.ts'
@@ -97,6 +97,15 @@ function Welcome({account,begin}:{account:Account;begin:()=>void}){
  </main>
 }
 
+// The page carries the ID of the release that delivered it. Reload at most once for each release.
+const outdated=(build:string|undefined)=>build!==document.documentElement.dataset.build&&sessionStorage.getItem('build')!==String(build)
+let reloading=false
+function renew(build:string){
+ reloading=true
+ sessionStorage.setItem('build',build)
+ location.reload()
+}
+
 export default function Home(){
  const [account,setAccount]=useState<Account|null|undefined>()
  const [problem,fail]=useState('')
@@ -108,27 +117,45 @@ export default function Home(){
  const [started,begin]=useState(false)
  const [dialog,setDialog]=useState<'help'|'profile'|'skip'>()
  const [offline,setOffline]=useState(false)
+ const [leaving,leave]=useState<Tab>()
+ const [update,setUpdate]=useState('')
+ const [unsafe,setUnsafe]=useState(false)
+ const unsaved=useRef(false),touched=useRef(false),loading=useRef(false)
  const seq=useRef(0),prior=useRef<number|undefined>(undefined)
  const refresh=useCallback(async()=>{
+  // The new page can take a while. Until then no answer may reach the old one.
+  if(reloading)return
   const ticket=++seq.current
+  loading.current=true
   try{
    const next=await call<Account>('state')
-   if(seq.current!==ticket)return
+   if(seq.current!==ticket||reloading)return
+   const old=outdated(next.build)
+   if(old){
+    // Releases before December 2026 send no ID.
+    const build=String(next.build)
+    if(!sending()&&!unsaved.current&&!touched.current&&!document.querySelector('.toast,dialog[open]'))return renew(build)
+    setUpdate(build)
+   }
    if(prior.current!==undefined&&prior.current!==next.phase){
     begin(false);setFocus(false)
     if(next.phase===0){select('studio');setEdit(undefined);setDialog(undefined)}
    }
-   syncThumbnails(next)
-   prior.current=next.phase;setAccount(next);fail('');setOffline(false)
+   prior.current=next.phase;fail('');setOffline(false)
+   // Another release can send data this page does not know. Until the reload only the clock and the phase go on.
+   if(old)setAccount(a=>a&&{...a,time:next.time,phase:next.phase})
+   else{syncThumbnails(next);setAccount(next)}
   }catch(e){
    if(seq.current!==ticket)return
    if(e instanceof AppError&&e.status===401){
     syncThumbnails()
     setAccount(null);prior.current=undefined;setDialog(undefined);setFocus(false);begin(false);setEdit(undefined);select('studio');fail('')
    }else{
-    setOffline(true);fail(message(e));setAccount(a=>a===undefined?null:a)
+    setOffline(true);fail(message(e))
+    // The server refuses this session for good. Only a new sign-in helps.
+    if(e instanceof AppError&&e.status>=400&&e.status<500&&e.status!==429)setAccount(a=>a===undefined?null:a)
    }
-  }
+  }finally{if(seq.current===ticket)loading.current=false}
  },[])
  useEffect(()=>{
   void refresh()
@@ -139,16 +166,19 @@ export default function Home(){
   return ()=>{window.removeEventListener('online',wake);window.removeEventListener('offline',offline);document.removeEventListener('visibilitychange',wake)}
  },[refresh])
  useEffect(()=>{
-  if(!account)return
-  const interval=setInterval(()=>{if(!document.hidden)void refresh()},account.phase!==4?3500:tab==='studio'||tab==='library'?15000:5000)
+  if(account===null)return
+  // On a slow network the next poll waits for the running one. Otherwise no answer would ever count.
+  const interval=setInterval(()=>{if(!document.hidden&&!loading.current)void refresh()},account?.phase!==4?3500:tab==='studio'||tab==='library'?15000:5000)
   return ()=>clearInterval(interval)
- },[account?.phase,refresh,tab])
+ },[account===null,account?.phase,refresh,tab])
  useEffect(()=>{
   if(!notice)return
   const t=setTimeout(()=>say(''),4400)
   return ()=>clearTimeout(t)
  },[notice])
- if(account===undefined)return <div className="loading"><Logo/><LoaderCircle className="spin"/></div>
+ if(account===undefined)return <div className="loading"><Logo/><LoaderCircle className="spin"/>
+  {problem&&<div className="stack"><p role="alert">{problem}</p><button className="subtle" onClick={()=>void refresh()}>Erneut versuchen</button></div>}
+ </div>
  if(!account)return <Login signed={refresh} problem={problem}/>
  const gift=account.phase<4
  const drawing=gift?started:tab==='studio'
@@ -189,17 +219,19 @@ export default function Home(){
   {!focus&&<header className="app-header">
    <Logo/>
    {!gift&&<nav aria-label="Navigation">{tabs.map(({id,name,icon:Icon})=>
-    <button key={id} aria-label={name} aria-current={tab===id?'page':undefined} onClick={()=>go(id)}><Icon/><span>{name}</span></button>
+    <button key={id} aria-label={name} aria-current={tab===id?'page':undefined} onClick={()=>unsaved.current&&id!=='widgets'&&id!=='display'?leave(id):go(id)}><Icon/><span>{name}</span></button>
    )}</nav>}
    <div className="row tight">
     <IconButton label="Hilfe" onClick={help}><CircleHelp/></IconButton>
     <button className="avatar" aria-label="Konto" onClick={()=>setDialog('profile')}>{nameOf(account.me)[0]}</button>
    </div>
   </header>}
+  {update&&(drawing||tab==='widgets'||tab==='display')&&<div className="offline" role="status">Neue Version bereit · {!drawing?'Offene Änderungen zuerst speichern.':unsafe?'Zeichnung zuerst senden oder das Bild sichern.':'Dein Entwurf bleibt gespeichert.'} {!(drawing&&unsafe)&&
+   <button onClick={()=>sending()?say('Der Versand läuft noch.'):renew(update)} className="link">Neu laden</button>}</div>}
   {offline&&<div className="offline" role="alert">Keine Verbindung · Entwürfe bleiben lokal. <button onClick={()=>void refresh()} className="link">Erneut versuchen</button></div>}
-  {drawing?<Editor key={[account.me,account.phase,version,edit?.id].join('_')} account={account} focus={focus} setFocus={setFocus} edit={edit} done={finish} cancel={()=>go('post')} help={help}/>:
+  {drawing?<Editor key={[account.me,account.phase,version,edit?.id].join('_')} account={account} focus={focus} setFocus={setFocus} edit={edit} touched={touched} unsafe={setUnsafe} done={finish} cancel={()=>go('post')} help={help}/>:
    gift?<Welcome account={account} begin={()=>begin(true)}/>:
-   tab==='display'||tab==='widgets'?<Display account={account} widgets={tab==='widgets'} editWidgets={()=>go('widgets')} offline={offline} done={finish}/>:
+   tab==='display'||tab==='widgets'?<Display account={account} widgets={tab==='widgets'} editWidgets={()=>go('widgets')} offline={offline} unsaved={unsaved} done={finish}/>:
    <Collection key={account.me+tab} account={account} library={tab==='library'} done={finish} copy={openCopy} edit={entry=>{go('studio');setEdit(entry)}}/>}
   {notice&&<div className="toast" role="status">{notice}<IconButton label="Hinweis schliessen" onClick={()=>say('')}><X/></IconButton></div>}
   {dialog==='help'&&<Help account={account} close={close} skip={()=>setDialog('skip')}/>}
@@ -209,6 +241,10 @@ export default function Home(){
     <button onClick={help}><CircleHelp/>Hilfe</button>
     <button onClick={()=>void action('logout')}><LogOut/>Abmelden</button>
    </div>
+  </Dialog>}
+  {leaving&&<Dialog title="Änderungen verwerfen?" close={()=>leave(undefined)}>
+   <div className="stack"><p>Deine Auswahl ist noch nicht gespeichert.</p>
+   <button onClick={()=>leave(undefined)} className="primary">Weiter bearbeiten</button><button className="link" onClick={()=>{leave(undefined);go(leaving)}}>Verwerfen</button></div>
   </Dialog>}
   {dialog==='skip'&&<Dialog title="Einführung beenden?" close={close}>
    <div className="stack"><p>Ihr wechselt beide dauerhaft in den normalen Betrieb. Die Begrüssung auf dem Display von {nameOf(recipient)} wird entfernt. Es wird keine Karte verschickt.</p>

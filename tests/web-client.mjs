@@ -11,8 +11,8 @@ export async function launch(engine='chromium'){
  if(engine==='webkit')return webkit.launch()
  return chromium.launch(existsSync(chrome)?{executablePath:chrome}:{})
 }
-export async function signIn(browser,user,width=390,height=844){
- const page=await browser.newPage({viewport:{width,height},hasTouch:true,deviceScaleFactor:1,locale:'de-CH',timezoneId:'America/New_York'})
+export async function signIn(browser,user,width=390,height=844,options={}){
+ const page=await browser.newPage({viewport:{width,height},hasTouch:true,deviceScaleFactor:1,locale:'de-CH',timezoneId:'America/New_York',...options})
  page.setDefaultTimeout(9500)
  page.errors=[]
  page.on('pageerror',err=>page.errors.push(err.message.slice(0,140)))

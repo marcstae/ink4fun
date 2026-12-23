@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {defaults,sender,recipient,swissTime,widgets} from '../src/lib/model.ts'
-import {settingsOf} from '../src/server/security.ts'
+import {settingsOf,storedSettings} from '../src/server/security.ts'
 import {climateFor,readRoom} from '../src/server/room.ts'
 import {roomStatus,sources,weatherFrom,widgetPlan,withVisibleWidgets} from '../src/server/sources.ts'
 import {airFrame,airReceipt,airRemaining,airConfirmed,cardConfirmed,roomAfterAir} from '../src/server/air.ts'
@@ -25,7 +25,7 @@ function weather(time='2026-02-21T13:00',offset=3600){
 test('existing display preferences retain all pins, layout and order, coach starts on and can be disabled',()=>{
  const {climate,climateCoach,...old}=defaults
  const order=widgets.slice(0,-1).reverse()
- const config=settingsOf({...old,order,agenda:true,news:true,pinned:['news','agenda']})
+ const config=storedSettings({...old,order,agenda:true,news:true,pinned:['news','agenda']})
  assert.deepEqual(config.order,[...order,'climate'])
  assert.deepEqual(config.pinned,['news','agenda'])
  assert.equal(config.layout,'full')

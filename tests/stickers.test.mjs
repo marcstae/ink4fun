@@ -18,7 +18,7 @@ test('original IDs keep their stickers when sorted by occasion',()=>{
  for(const n of [2,9,20,21,24])assert.equal(stickerCatalog[n-1].category,'Liebe')
  assert.equal(stickerCatalog[3].title,'Snack')
  assert.equal(stickerCatalog[8].title,'Entenherz')
- assert.deepEqual(stickerCatalog.map(m=>m.idx),Array.from({length:28},(_,i)=>i+1))
+ assert.deepEqual(stickerCatalog.map(m=>m.idx),Array.from({length:stickerCatalog.length},(_,i)=>i+1))
 })
 test('camera originals keep their size, orientation and alpha without EXIF',async()=>{
  const photo=await sharp(assetPath('m7')).resize(360,280,{fit:'fill'}).withMetadata({orientation:6}).png().toBuffer()

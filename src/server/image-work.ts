@@ -1,6 +1,6 @@
 import {Problem} from './security.ts'
 
-// Bound work before reading large request bodies. Waiting clients share no image data.
+// Bound the image work itself. Signed-in clients finish their upload before they queue here.
 export function imageQueue(parallel:number,waiting:number,waitMs=10000){
  let active=0
  const queue:Array<()=>void>=[]
