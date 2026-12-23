@@ -3,6 +3,7 @@ import {connection} from 'next/server'
 import '@fontsource-variable/nunito-sans'
 import '@fontsource/lora/latin-500.css'
 import '@fontsource/lora/latin-400-italic.css'
+import {build} from '../server/build.ts'
 import './app.css'
 import './studio.css'
 
@@ -19,5 +20,5 @@ export const viewport:Viewport={width:'device-width',initialScale:1,viewportFit:
 export default async function RootLayout({children}:{children:React.ReactNode}){
  // Always fetch the entry point for the current release. Static assets remain cacheable.
  await connection()
- return <html lang="de-CH"><body>{children}</body></html>
+ return <html lang="de-CH" data-build={build}><body>{children}</body></html>
 }

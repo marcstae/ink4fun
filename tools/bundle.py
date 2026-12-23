@@ -17,11 +17,12 @@ for pattern in ("src/**/*.ts","src/**/*.tsx","src/**/*.mjs","src/**/*.css",
                 "public/icon*.png","public/icon.svg","public/favicon.svg","public/otter.webp","public/offline.html","public/sw.js",
                 "pb/pb_hooks/*.js","pb/pb_migrations/*.js"):
     files.update(root.glob(pattern))
-library=json.loads((root/"pb/pb_hooks/profile.json").read_text())["library"]
+profile=json.loads((root/"pb/pb_hooks/profile.json").read_text())
+library=profile["library"]
 if library not in ("starter","bibliothek"):raise SystemExit("Stickerordner prüfen")
 stickers=[f for ext in ("png","webp") for f in root.glob(f"output/{library}/[0-9][0-9]-*.{ext}")]
-if sorted(int(f.name[:2]) for f in stickers)!=list(range(1,29)):
-    raise SystemExit("Erwartet werden die 28 Sticker.")
+if sorted(int(f.name[:2]) for f in stickers)!=list(range(1,len(profile["stickers"])+1)):
+    raise SystemExit("Zu jedem Eintrag im Profil gehört genau eine Stickerdatei.")
 files.update(stickers)
 if any(not f.is_file() or f.resolve()!=f or f.stat().st_nlink!=1 for f in files):
     raise SystemExit("Fehlende Datei oder verknüpfter Pfad im Paket")

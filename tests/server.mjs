@@ -248,7 +248,8 @@ assert.equal(previewResponse.headers.get('X-Calendar'),'unavailable')
 if(process.env.CLOCK_TEST==='1'){
  const due=Math.ceil((Date.now()+8000)/60000)*60000
  const timed=await read('publish',recipient,{...future,request:randomUUID(),due})
- const before=await send('device',sender)
+ // On battery a display sleeps from one to five. On the cable this check works at any hour.
+ const before=await send('device',sender,null,{'X-Power':'usb'})
  assert.equal(before.headers.get('X-Card'),post.id)
  const seconds=Number(before.headers.get('X-Next'))
  assert.ok(seconds>0&&seconds<=69&&Math.abs(seconds*1000+Date.now()-due)<2500)
@@ -423,6 +424,33 @@ console.log('Die erste Karte und ihre Antwort kommen auch bei schneller Folgepos
  await followUp(recipient)
  await assert.rejects(rpc('ack',air),{status:409})
  console.log('Lüftcoach, verspätete Quittung, Kartenstatus und neu eingetroffene Post OK')
+}
+{
+ // A phone that loses its signal keeps its request open. The other person can still send.
+ let upload
+ const body=new ReadableStream({start(c){upload=c;c.enqueue(new TextEncoder().encode('{"request":"'))}})
+ const stalled=handle(new Request(appOrigin()+'/api/publish',{method:'POST',body,duplex:'half',
+  headers:{origin:appOrigin(),'Content-Type':'application/json',Cookie:cookies[recipient]}}),['publish'])
+ await delay(300)
+ const started=Date.now()
+ await read('publish',sender,{...future,source:'m7',due:0,request:randomUUID()})
+ assert.ok(Date.now()-started<5000)
+ upload.close()
+ assert.equal((await stalled).status,400)
+ const policy=async(...args)=>(await send(...args)).headers.get('Cache-Control')
+ assert.equal(await policy('state',sender),'private, no-store')
+ for(const path of ['device','image/m7?format=thumb'])assert.equal(await policy(path,sender),'private, no-store, no-transform')
+ // An outage names route, type and code. It never names content.
+ const {PB_ORIGIN}=process.env,log=console.error,lines=[]
+ process.env.PB_ORIGIN='http://127.0.0.1:8299'
+ console.error=(...args)=>lines.push(args)
+ try{
+  await send('state',sender,null,{},503)
+  await send('image/m7?format=thumb',sender,null,{},503)
+ }finally{process.env.PB_ORIGIN=PB_ORIGIN;console.error=log}
+ assert.deepEqual(lines.map(l=>l.slice(0,4)),[['ink4fun request failed','GET','state','TypeError'],['ink4fun request failed','GET','image','TypeError']])
+ assert.ok(lines.every(l=>l.length===5&&/^[A-Z_]+$/.test(l[4])))
+ console.log('Hängender Upload, Kompression und Fehlerprotokoll OK')
 }
 await send('logout',sender,{})
 await send('state',sender,null,{},401)

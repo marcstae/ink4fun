@@ -1,5 +1,5 @@
 import {defaults,resolveLocal,swissTime,type Layout,type Person} from '../lib/model.ts'
-import {check,sha,frameProof,assertProof,rpc,json,deviceUser,settingsOf} from './security.ts'
+import {check,sha,frameProof,assertProof,rpc,json,deviceUser,storedSettings} from './security.ts'
 import {decodePack,welcome} from './render.ts'
 import {displayFrame} from './widgets.ts'
 import {readRoom,type Room} from './room.ts'
@@ -63,7 +63,7 @@ export async function device(req:Request){
   return new Response(new Uint8Array(page),{headers:{...headers,'Content-Length':String(page.byteLength)}})
  }
  if(id==='welcome')return respond(await welcome(),'full')
- const config=row.phase===4&&row.settings?settingsOf(JSON.parse(row.settings)):defaults
+ const config=row.phase===4&&row.settings?storedSettings(JSON.parse(row.settings)):defaults
  const room={me:user,indoor:row.indoor}
  const ready=!widgetsHidden&&!wait&&(power==='usb'||(power==='live'||power==='battery')&&battery>=20)
  const air=await airFrame(room,config,row,ready?req.headers.get('X-Air')||'':'',visible)

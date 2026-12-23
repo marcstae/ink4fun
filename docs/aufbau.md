@@ -13,7 +13,7 @@ Eine Installation gehört genau zwei Personen. Beide verwenden dieselbe Web-App,
 | `sender` | Schenkt den Rahmen und wartet zuerst vor einem weissen Display. |
 | `recipient` | Öffnet das Türchen und zeichnet das Herz. |
 | `defaults` | Ausgangswerte für Ort, Kanton und Tankkosten. Später pro Display änderbar. |
-| `library` und `stickers` | Der mitgelieferte Katalog heisst `starter`. Einträge und Dateinummern gehören zusammen. Nummer 24 ist die Otterkarte. |
+| `library` und `stickers` | Der mitgelieferte Katalog heisst `starter`. Einträge und Dateinummern gehören zusammen. Nummer 24 ist die Otterkarte. Der Katalog fasst 24 bis 99 Einträge, jeder braucht eine Bilddatei mit seiner zweistelligen Nummer. |
 | `otaHost` | Hostname für optionale Firmware-Updates, ohne `https://` und ohne Pfad. |
 
 Die beiden Kontonamen beginnen mit einem Kleinbuchstaben und verwenden bis zu 24 Zeichen aus `a–z`, `0–9` und Bindestrich. Die App schreibt den ersten Buchstaben gross. Die Namen sind zugleich Kennungen in Datenbank und Firmware. Ein späteres Umbenennen erfordert eine Migration. Für die endgültige Einrichtung nach einer Probe ist ein frischer Projektordner am einfachsten.
@@ -40,7 +40,9 @@ Die Startseite gibt bei jedem Abruf einen neuen Zufallswert für ihre Skripte au
 
 Bei der Passwortanmeldung zählen Fehlversuche je Konto über beide App-Adressen hinweg. Nach fünf Fehlern innerhalb einer Minute nennt die nächste Antwort mit Status `429` die verbleibende Wartezeit in `Retry-After`. Pro Konto läuft höchstens eine Passwortprüfung gleichzeitig. Die gemeinsame Obergrenze liegt bei zwölf Prüfungen pro Minute, davon höchstens zehn für ein Konto. Die Zähler liegen im Webprozess. Sie starten bei einem Neustart neu und gelten für die hier beschriebene einzelne Webinstanz.
 
-Ein grosser Bildauftrag und zwei Vorschauen können gleichzeitig laufen. Bei voller Warteschlange antwortet der Server mit `503` und einer Wartezeit. Die Displays holen ihre Karten unabhängig von diesen Warteschlangen ab. Die [Compose-Datei](../compose.yaml) begrenzt zusätzlich CPU, Arbeitsspeicher und Prozesszahl für jeden Dienst.
+Nach einem Update vergleicht die geöffnete App ihre Build-Nummer mit dem Server. Sie lädt sich einmal neu, sobald keine Zeichnung, kein Dialog und keine ungespeicherte Einstellung offen ist. Sonst bietet sie «Neu laden» an. Während eines Neustarts zeigt sie eine eigene Seite und versucht es wieder, ohne neue Anmeldung.
+
+Ein grosser Bildauftrag und zwei Vorschauen können gleichzeitig laufen. Hochgeladene Daten liest der Server vorher vollständig ein, damit eine abgebrochene Verbindung niemanden blockiert. Bei voller Warteschlange antwortet der Server mit `503` und einer Wartezeit. Die Displays holen ihre Karten unabhängig von diesen Warteschlangen ab. Die [Compose-Datei](../compose.yaml) begrenzt zusätzlich CPU, Arbeitsspeicher und Prozesszahl für jeden Dienst.
 
 **Optionaler Länderfilter.** Der Filter gehört zum vorgeschalteten Proxy. Die lokale Demo und Docker Compose enthalten keine Ländersperre. Für eine Installation in der Schweiz kannst du bei Cloudflare die Aktion «Block» mit der Bedingung [`ip.src.country ne "CH"`](https://developers.cloudflare.com/ruleset-engine/rules-language/fields/reference/ip.src.country/) verwenden. Verknüpfe sie mit den App-Hostnamen und den zugehörigen OTA-Pfaden. Bei einem gemeinsam genutzten Update-Host bleiben die Pfade anderer Projekte ausserhalb des Filters.
 
@@ -170,7 +172,7 @@ npm run test:browser
 
 Die [Browsertests](../tests/run.mjs) verwenden temporäre Datenbanken, zwei Browser und simulierte Displays. Dafür müssen die lokalen Ports 8243, 8244 und 3244 frei sein. Mit `CLOCK_TEST=1 npm run test:browser` wartet der Test zusätzlich bis zur nächsten geplanten Freigabe und kontrolliert die Empfangsbestätigung.
 
-Der [Anmeldetest](../tests/server.mjs) prüft, ob das zweite Konto und die Geräte während einer Anmeldepause erreichbar bleiben. Der [Geschenkablauf](../tests/flow.mjs) kontrolliert die Skriptfreigaben, den Offline-Cache und den Wiederanlauf in Chromium und WebKit. Die [Tests für die Bildverarbeitung](../tests/image-work.test.mjs) prüfen volle Warteschlangen, abgebrochene Anfragen und die Freigabe nach einem Fehler.
+Der [Anmeldetest](../tests/server.mjs) prüft, ob das zweite Konto und die Geräte während einer Anmeldepause erreichbar bleiben. Der [Geschenkablauf](../tests/flow.mjs) kontrolliert die Skriptfreigaben, den Offline-Cache und den Wiederanlauf in Chromium und WebKit. Die [Störungstests](../tests/resilience.mjs) prüfen langsame Netze, neue Versionen, Neustarts und eine verlorene Browser-Datenbank. Die [Tests für die Bildverarbeitung](../tests/image-work.test.mjs) prüfen volle Warteschlangen, abgebrochene Anfragen und die Freigabe nach einem Fehler.
 
 | Bereich | Einstieg in den Code |
 | --- | --- |

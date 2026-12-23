@@ -97,6 +97,13 @@ function Welcome({account,begin}:{account:Account;begin:()=>void}){
  </main>
 }
 
+// The page carries the ID of the release that delivered it. Reload at most once for each release.
+const outdated=(build:string)=>build!==document.documentElement.dataset.build&&sessionStorage.getItem('build')!==String(build)
+function renew(build:string){
+ sessionStorage.setItem('build',build)
+ location.reload()
+}
+
 export default function Home(){
  const [account,setAccount]=useState<Account|null|undefined>()
  const [problem,fail]=useState('')
@@ -108,12 +115,22 @@ export default function Home(){
  const [started,begin]=useState(false)
  const [dialog,setDialog]=useState<'help'|'profile'|'skip'>()
  const [offline,setOffline]=useState(false)
+ const [leaving,leave]=useState<Tab>()
+ const [update,setUpdate]=useState('')
+ const unsaved=useRef(false),loading=useRef(false)
  const seq=useRef(0),prior=useRef<number|undefined>(undefined)
  const refresh=useCallback(async()=>{
   const ticket=++seq.current
+  loading.current=true
   try{
    const next=await call<Account>('state')
    if(seq.current!==ticket)return
+   if(outdated(next.build)){
+    // Another release can send data this page does not know. Never render it with the old code.
+    setOffline(false);setUpdate(next.build)
+    if(!unsaved.current&&!document.querySelector('.is-editor,dialog[open]'))renew(next.build)
+    return
+   }
    if(prior.current!==undefined&&prior.current!==next.phase){
     begin(false);setFocus(false)
     if(next.phase===0){select('studio');setEdit(undefined);setDialog(undefined)}
@@ -126,9 +143,9 @@ export default function Home(){
     syncThumbnails()
     setAccount(null);prior.current=undefined;setDialog(undefined);setFocus(false);begin(false);setEdit(undefined);select('studio');fail('')
    }else{
-    setOffline(true);fail(message(e));setAccount(a=>a===undefined?null:a)
+    setOffline(true);fail(message(e))
    }
-  }
+  }finally{if(seq.current===ticket)loading.current=false}
  },[])
  useEffect(()=>{
   void refresh()
@@ -139,8 +156,9 @@ export default function Home(){
   return ()=>{window.removeEventListener('online',wake);window.removeEventListener('offline',offline);document.removeEventListener('visibilitychange',wake)}
  },[refresh])
  useEffect(()=>{
-  if(!account)return
-  const interval=setInterval(()=>{if(!document.hidden)void refresh()},account.phase!==4?3500:tab==='studio'||tab==='library'?15000:5000)
+  if(account===null)return
+  // On a slow network the next poll waits for the running one. Otherwise no answer would ever count.
+  const interval=setInterval(()=>{if(!document.hidden&&!loading.current)void refresh()},account?.phase!==4?3500:tab==='studio'||tab==='library'?15000:5000)
   return ()=>clearInterval(interval)
  },[account?.phase,refresh,tab])
  useEffect(()=>{
@@ -148,7 +166,9 @@ export default function Home(){
   const t=setTimeout(()=>say(''),4400)
   return ()=>clearTimeout(t)
  },[notice])
- if(account===undefined)return <div className="loading"><Logo/><LoaderCircle className="spin"/></div>
+ if(account===undefined)return <div className="loading"><Logo/><LoaderCircle className="spin"/>
+  {problem&&<div className="stack"><p role="alert">{problem}</p><button className="subtle" onClick={()=>void refresh()}>Erneut versuchen</button></div>}
+ </div>
  if(!account)return <Login signed={refresh} problem={problem}/>
  const gift=account.phase<4
  const drawing=gift?started:tab==='studio'
@@ -189,17 +209,18 @@ export default function Home(){
   {!focus&&<header className="app-header">
    <Logo/>
    {!gift&&<nav aria-label="Navigation">{tabs.map(({id,name,icon:Icon})=>
-    <button key={id} aria-label={name} aria-current={tab===id?'page':undefined} onClick={()=>go(id)}><Icon/><span>{name}</span></button>
+    <button key={id} aria-label={name} aria-current={tab===id?'page':undefined} onClick={()=>unsaved.current&&id!=='widgets'&&id!=='display'?leave(id):go(id)}><Icon/><span>{name}</span></button>
    )}</nav>}
    <div className="row tight">
     <IconButton label="Hilfe" onClick={help}><CircleHelp/></IconButton>
     <button className="avatar" aria-label="Konto" onClick={()=>setDialog('profile')}>{nameOf(account.me)[0]}</button>
    </div>
   </header>}
+  {update&&<div className="offline" role="status">Neue Version bereit · {drawing?'Dein Entwurf bleibt gespeichert.':'Offene Änderungen zuerst speichern.'} <button onClick={()=>renew(update)} className="link">Neu laden</button></div>}
   {offline&&<div className="offline" role="alert">Keine Verbindung · Entwürfe bleiben lokal. <button onClick={()=>void refresh()} className="link">Erneut versuchen</button></div>}
   {drawing?<Editor key={[account.me,account.phase,version,edit?.id].join('_')} account={account} focus={focus} setFocus={setFocus} edit={edit} done={finish} cancel={()=>go('post')} help={help}/>:
    gift?<Welcome account={account} begin={()=>begin(true)}/>:
-   tab==='display'||tab==='widgets'?<Display account={account} widgets={tab==='widgets'} editWidgets={()=>go('widgets')} offline={offline} done={finish}/>:
+   tab==='display'||tab==='widgets'?<Display account={account} widgets={tab==='widgets'} editWidgets={()=>go('widgets')} offline={offline} unsaved={unsaved} done={finish}/>:
    <Collection key={account.me+tab} account={account} library={tab==='library'} done={finish} copy={openCopy} edit={entry=>{go('studio');setEdit(entry)}}/>}
   {notice&&<div className="toast" role="status">{notice}<IconButton label="Hinweis schliessen" onClick={()=>say('')}><X/></IconButton></div>}
   {dialog==='help'&&<Help account={account} close={close} skip={()=>setDialog('skip')}/>}
@@ -209,6 +230,10 @@ export default function Home(){
     <button onClick={help}><CircleHelp/>Hilfe</button>
     <button onClick={()=>void action('logout')}><LogOut/>Abmelden</button>
    </div>
+  </Dialog>}
+  {leaving&&<Dialog title="Änderungen verwerfen?" close={()=>leave(undefined)}>
+   <div className="stack"><p>Deine Auswahl ist noch nicht gespeichert.</p>
+   <button onClick={()=>leave(undefined)} className="primary">Weiter bearbeiten</button><button className="link" onClick={()=>{leave(undefined);go(leaving)}}>Verwerfen</button></div>
   </Dialog>}
   {dialog==='skip'&&<Dialog title="Einführung beenden?" close={close}>
    <div className="stack"><p>Ihr wechselt beide dauerhaft in den normalen Betrieb. Die Begrüssung auf dem Display von {nameOf(recipient)} wird entfernt. Es wird keine Karte verschickt.</p>

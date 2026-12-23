@@ -21,7 +21,7 @@ export default {
     {key:'X-Content-Type-Options',value:'nosniff'},
     {key:'Referrer-Policy',value:'no-referrer'},
     {key:'Permissions-Policy',value:'camera=(), microphone=(), geolocation=()'}
-   ]}, {source:'/api/:path*',headers:[{key:'Cache-Control',value:'private, no-store, no-transform'}]},
+   ]}, {source:'/api/device',headers:[{key:'Cache-Control',value:'private, no-store, no-transform'}]},
    {source:'/_next/static/chunks/photo-decoder.:hash.js',headers:[{key:'Content-Security-Policy',value:"default-src 'self'; script-src 'self' 'wasm-unsafe-eval'"}]},
    {source:'/sw.js',headers:[{key:'Cache-Control',value:'no-cache'}]}]
  }

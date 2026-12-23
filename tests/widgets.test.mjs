@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {defaults,widgets,displayLayout} from '../src/lib/model.ts'
-import {settingsOf} from '../src/server/security.ts'
+import {defaults,widgets,displayLayout,required,incomplete} from '../src/lib/model.ts'
+import {settingsOf,storedSettings} from '../src/server/security.ts'
 import {sources,boardFrom,peakFor,weatherFrom,places,stations,snowFrom,snowStations} from '../src/server/sources.ts'
 import {widgetMarkup,widgetSlots} from '../src/server/widgets.ts'
 import {paint} from '../src/server/render.ts'
@@ -22,14 +22,14 @@ const fields={snow:snowFrom(gauge,[reading(1440,53),reading(0,51)],now),weather:
  agenda:[{day:'Heute',time:'19:00',title:'Weihnachtsessen mit Mia und Noah'},{day:'Di 22.12.',time:'09:30',title:'Training'}]}
 test('upgrade an existing display with Wikipedia without invalidating its order or masking options',()=>{
  const old={...defaults,layout:'bottom',wiki:true,weather:true,busy:false,order:['news','wiki','agenda','weather']}
- const settings=settingsOf(old)
+ const settings=storedSettings(old)
  assert.deepEqual(settings.order,['news','peak','agenda','weather','departures','snow',...widgets.slice(6)])
  assert.ok(settings.peak&&!settings.departures&&!settings.busy&&!('wiki' in settings))
  assert.throws(()=>settingsOf({...old,order:['wiki','wiki','news','agenda']}))
  assert.throws(()=>settingsOf({...all,stationId:'1234&other=5'}))
  assert.throws(()=>settingsOf({...all,stationId:''}))
  assert.throws(()=>settingsOf({...all,region:'z'.repeat(91)}))
- const legacy=settingsOf({...all,order:widgets.slice(0,5)})
+ const legacy=storedSettings({...all,order:widgets.slice(0,5)})
  assert.deepEqual(legacy.order,widgets)
  assert.equal(legacy.snow,false)
  assert.throws(()=>settingsOf({...all,snow:true}))
@@ -39,6 +39,33 @@ test('upgrade an existing display with Wikipedia without invalidating its order 
  assert.equal(displayLayout({...all,peak:false,agenda:false}),'both')
  assert.equal(displayLayout({...all,peak:false,agenda:false,departures:false}),'right')
  assert.equal(displayLayout({...defaults,layout:'right'}),'full')
+})
+test('saved settings survive a release with one more widget and a rollback, browser input stays strict',()=>{
+ const pinned=['news','agenda'],saved={...all,order:widgets.toReversed(),pinned}
+ // Today's row read by a later release, whichever widget is the new one.
+ for(const key of widgets){
+  const {[key]:_,...row}={...saved,order:saved.order.filter(k=>k!==key)}
+  const next=storedSettings(row)
+  assert.deepEqual(next.order,[...row.order,key])
+  assert.equal(next[key],defaults[key])
+  assert.deepEqual(next.pinned,pinned.filter(k=>k!==key))
+  assert.throws(()=>settingsOf(row),{status:400})
+ }
+ // A row of a later release read after going back.
+ const later={...saved,order:['birthday',...saved.order],birthday:true,pinned:['birthday',...pinned]}
+ assert.deepEqual(storedSettings(later),settingsOf(saved))
+ assert.throws(()=>settingsOf(later),{status:400})
+ for(const broken of [{},{order:null},{order:['news','news',7]}])assert.deepEqual(new Set(storedSettings(broken).order),new Set(widgets))
+})
+test('app and server ask for the same missing choice',()=>{
+ for(const [key,[,text]] of Object.entries(required)){
+  const s={...defaults,layout:'both',[key]:true,level:'town',compare:true,detourKm:key==='fuel'?NaN:0}
+  assert.equal(incomplete(s),key)
+  assert.throws(()=>settingsOf(s),{status:400,message:text})
+  assert.equal(incomplete({...s,layout:'full'}),undefined)
+  assert.equal(incomplete({...s,[key]:false}),undefined)
+ }
+ assert.equal(incomplete({...all,votes:true,fuel:true}),undefined)
 })
 test('one calendar uses the same title weight and blue time labels throughout, including all-day events',()=>{
  const slots=[['Morgen','13:15','Kino'],['So 20.12.','Ganztags','Kino'],['So 27.12.','Ganztags','Kino']].map(([day,time,title])=>({day,time,title}))

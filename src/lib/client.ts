@@ -5,10 +5,12 @@ export class AppError extends Error{
 export const message=(error:unknown)=>error instanceof Error?error.message:'Das hat nicht geklappt.'
 export async function request(path:string,body?:unknown){
  let res
+ const data=body===undefined?undefined:JSON.stringify(body)
  try{
-  res=await fetch('/api/'+path,{cache:'no-store',redirect:'error',signal:AbortSignal.timeout(35000),
+  // A card has more than half a megabyte, a sticker up to eleven. Weak mobile networks need longer for that.
+  res=await fetch('/api/'+path,{cache:'no-store',redirect:'error',signal:AbortSignal.timeout(data&&data.length>1e5?120000:35000),
    ...(path==='state'?{headers:{'X-Widget-Catalog':'2'}}:{}),
-   ...(body!==undefined?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})})
+   ...(data?{method:'POST',headers:{'Content-Type':'application/json'},body:data}:{})})
  }catch{throw new AppError('Keine Verbindung. Bitte erneut versuchen.')}
  if(!res.ok){
   const data=await res.json().catch(()=>null)

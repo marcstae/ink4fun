@@ -9,6 +9,7 @@ import {Dialog,IconButton,Month,Schedule} from './common.tsx'
 type Picked={id:string;title:string;entry?:Entry}
 type Props={account:Account;library:boolean;done:(note:string)=>void;copy:(id:string,title:string)=>Promise<boolean>;edit:(entry:Entry)=>void}
 const folders=['Erhalten','Gesendet','Geplant']
+const page=60
 function status(entry:Entry,now:number,entries:Entry[]){
  const planned=entry.due>now
  const skipped=!planned&&!entry.shown&&entries.some(e=>e.kind==='post'&&e.author===entry.author&&e.due<=now&&e.due>entry.due)
@@ -50,6 +51,7 @@ export default function Collection({account,library,done,copy,edit}:Props){
  const {entries,me,time}=account
  const [revision,reset]=useState(0)
  const [filter,select]=useState('Erhalten')
+ const [limit,more]=useState(page)
  const [day,choose]=useState(swissTime(time).slice(0,10))
  const [selected,pick]=useState<Picked>()
  const [action,change]=useState<'detail'|'schedule'|'delete'>('detail')
@@ -93,7 +95,7 @@ export default function Collection({account,library,done,copy,edit}:Props){
   {library?<StickerGrid key={revision} entries={entries} open={open}/>:<>
   <div className="filterbar">
    <div className="chips" role="group" aria-label="Postfach">
-    {folders.map(f=><button key={f} aria-pressed={filter===f} onClick={()=>{select(f);if(f==='Geplant'&&plans.length)choose(swissTime(plans[plans.length-1].due).slice(0,10))}}>{f}{f==='Geplant'&&plans.length?' ('+plans.length+')':''}</button>)}
+    {folders.map(f=><button key={f} aria-pressed={filter===f} onClick={()=>{select(f);more(page);if(f==='Geplant'&&plans.length)choose(swissTime(plans[plans.length-1].due).slice(0,10))}}>{f}{f==='Geplant'&&plans.length?' ('+plans.length+')':''}</button>)}
    </div>
   </div>
   {filter==='Geplant'?<div className="plan-list">
@@ -101,7 +103,10 @@ export default function Collection({account,library,done,copy,edit}:Props){
     {!!plans.length&&<div className="schedule-list">{[...plans].reverse().map(e=><button key={e.id} onClick={()=>choose(swissTime(e.due).slice(0,10))}><CalendarClock/>{readable(e.due,true)} · {e.title}</button>)}</div>}
    </div>
    <div>{source.length?<div className="grid">{source.map(renderEntry)}</div>:<div className="empty"><CalendarClock/><h2>An diesem Tag ist noch nichts geplant.</h2><p>Du kannst eine Zeichnung oder einen Sticker für später einplanen.</p></div>}</div>
-  </div>:source.length?<div className="grid">{source.map(renderEntry)}</div>:<div className="empty"><Mail/><h2>Hier ist noch keine Post.</h2></div>}
+  </div>:source.length?<>
+   <div className="grid">{source.slice(0,limit).map(renderEntry)}</div>
+   {source.length>limit&&<div className="row more"><button className="subtle" onClick={()=>more(limit+page)}>Mehr anzeigen</button></div>}
+  </>:<div className="empty"><Mail/><h2>Hier ist noch keine Post.</h2></div>}
   </>}
   {selected&&<Dialog title={action==='delete'?'Wirklich löschen?':action==='schedule'?'Für '+partner+' planen':selected.title} close={close} wide={action==='detail'}>
    {action==='schedule'?<Schedule entries={entries} send={due=>void run(future?'reschedule':'post',due)} loading={busy} error={error} existing={future?chosen:undefined} now={time}/>:action==='delete'?<div className="stack">

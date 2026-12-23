@@ -1,4 +1,4 @@
-import {sender,recipient,nameOf} from '../src/lib/model.ts'
+import {sender,recipient,nameOf,stickerCatalog} from '../src/lib/model.ts'
 import assert from 'node:assert/strict'
 import {button,launch,signIn,state,snap,line,eventually,origin,access} from './web-client.mjs'
 
@@ -139,7 +139,7 @@ try{
  await button(a,'Sticker hochladen').waitFor()
  await a.locator('.toast').waitFor({state:'hidden'})
  const stickers=a.locator('.grid img')
- assert.equal(await stickers.count(),28)
+ assert.equal(await stickers.count(),stickerCatalog.length)
  await eventually(()=>stickers.evaluateAll(imgs=>imgs.slice(0,4).every(img=>img.naturalWidth>0)))
  await snap(a,'sticker-library')
  await button(a,'Liebe').click()

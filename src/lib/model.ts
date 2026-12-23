@@ -50,13 +50,25 @@ export function displayLayout(s:Settings):Layout{
 }
 export const validFuel=(s:Settings)=>[s.detourKm,s.consumption,s.fillLitres].every(Number.isFinite)&&
  s.detourKm>=0&&s.detourKm<=1000&&s.consumption>=0.1&&s.consumption<=100&&s.fillLitres>=1&&s.fillLitres<=500
+// Choices a widget needs beside the card. The app opens the widget, the server rejects the request.
+export const required:Partial<Record<Widget,[(s:Settings)=>unknown,string]>>={
+ departures:[s=>s.stationId&&s.station.trim(),'Bitte eine Haltestelle auswählen.'],
+ snow:[s=>s.snowId&&s.snowStation.trim(),'Bitte eine SLF-Messstation auswählen.'],
+ countdown:[s=>s.event.trim()&&s.eventDate,'Bitte ein Ereignis und ein Datum eintragen.'],
+ votes:[s=>s.level!=='town'||s.townId&&s.town.trim(),'Bitte eine Gemeinde auswählen.'],
+ water:[s=>s.waterId&&s.waterStation.trim(),'Bitte eine Messstelle auswählen.'],
+ ski:[s=>s.skiId&&s.resort.trim(),'Bitte ein Skigebiet auswählen.'],
+ avalanche:[s=>s.avalancheId&&s.avalancheRegion.trim(),'Bitte eine Warnregion auswählen.'],
+ fuel:[s=>!s.compare||validFuel(s),'Bitte Strecke, Verbrauch und Tankmenge prüfen.']
+}
+export const incomplete=(s:Settings)=>s.layout==='full'?undefined:s.order.find(k=>s[k]&&required[k]&&!required[k][0](s))
 export interface Device {seen:number; power:string; battery:number; firmware:string; ack:string; hash:string; wait:number; runtimeHours:number|null; expected:number; widgetsHidden:boolean}
 // A live hour can end in deep sleep without a final status report. Allow time for a full panel refresh.
 export const liveContact=(d:Pick<Device,'power'|'seen'>,now:number)=>d.power==='live'&&d.seen>0&&now-d.seen<90_000
 export interface Entry {id:string; author:Person; kind:'post'|'motif'; title:string; category:string; due:number; createdAt:number; shown:number; version:number; planned:boolean; onDisplay?:boolean}
 export interface Account {
  me:Person; phase:number; settings:Settings; calendarSet:boolean; sharedCalendarSet:boolean; device:Device; ready:boolean
- entries:Entry[]; time:number; climate:Climate|null
+ entries:Entry[]; time:number; climate:Climate|null; build:string
 }
 // The index is the permanent asset ID. Group by occasion without renumbering the files.
 export const stickerCatalog=profile.stickers.map(([title,category],i)=>({title,category,idx:i+1,id:'m'+(i+1)}))

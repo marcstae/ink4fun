@@ -16,13 +16,24 @@ function open(){
  if(!db)db=draftDatabase().then(name=>new Promise<IDBDatabase>((resolve,reject)=>{
   const r=indexedDB.open(name,1)
   r.onupgradeneeded=()=>r.result.createObjectStore('drafts')
-  r.onsuccess=()=>resolve(r.result)
+  r.onsuccess=()=>{
+   r.result.onclose=()=>{db=undefined}
+   resolve(r.result)
+  }
   r.onerror=()=>reject(r.error)
  }))
  return db
 }
-export async function loadDraft(key:string):Promise<Draft|undefined>{
- const store=(await open()).transaction('drafts').objectStore('drafts')
+// WebKit can drop the connection while the app is in the background. Open it again once.
+async function connected<T>(work:(db:IDBDatabase)=>Promise<T>):Promise<T>{
+ try{return await work(await open())}
+ catch{
+  db=undefined
+  return work(await open()).catch(e=>{db=undefined;throw e})
+ }
+}
+export const loadDraft=(key:string)=>connected<Draft|undefined>(db=>{
+ const store=db.transaction('drafts').objectStore('drafts')
  return new Promise((resolve,reject)=>{
   const r=store.get(key)
   r.onsuccess=()=>{
@@ -32,15 +43,15 @@ export async function loadDraft(key:string):Promise<Draft|undefined>{
   }
   r.onerror=()=>reject(r.error)
  })
-}
-export async function saveDraft(key:string,draft?:Draft){
- const tx=(await open()).transaction('drafts','readwrite')
+})
+export const saveDraft=(key:string,draft?:Draft)=>connected<void>(db=>{
+ const tx=db.transaction('drafts','readwrite')
  const store=tx.objectStore('drafts')
  if(draft)store.put(draft,key)
  else store.delete(key)
- return new Promise<void>((resolve,reject)=>{
+ return new Promise((resolve,reject)=>{
   tx.oncomplete=()=>resolve()
   tx.onabort=()=>reject(tx.error)
   tx.onerror=e=>reject((e.target as IDBRequest).error||tx.error)
  })
-}
+})
