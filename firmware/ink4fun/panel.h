@@ -148,12 +148,14 @@ RTC_DATA_ATTR static AirOverlay air={};
 static Notice currentNotice(){return Notice(prefs.getUChar("notice",0));}
 static String visibleHash(){return prefs.getBool("uncertain",false)||currentNotice()!=Notice::None?String(""):prefs.getString("hash","");}
 static bool displayImage(const uint8_t* data,const String& digest,const String& layout,bool force=false,Notice notice=Notice::None) {
-  if(!storageReady || !frameOK(data,digest))return false;
+  if((!storageReady&&notice!=Notice::Charge)||!frameOK(data,digest))return false;
   if(!force&&visibleHash()==digest&&ageSeconds()<CARE)return true;
   if(waitSeconds())return false;
   // Never commit an alert over the last clean picture or acknowledge it as someone's post.
   const Notice previous=currentNotice();
-  bool store=notice==Notice::None&&((previous!=Notice::None&&previous!=Notice::Air)||prefs.getString("hash","")!=digest);
+  // A forced redraw of the same clean frame already verified the slot locally.
+  const bool store=notice==Notice::None&&(prefs.getString("hash","")!=digest||
+    (!force&&(prefs.getBool("uncertain",false)||previous==Notice::Wifi||previous==Notice::Service)));
   uint8_t slot=prefs.getUChar("slot",0);
   if(store){
     slot^=1;
@@ -194,10 +196,14 @@ static bool blankPanel(){
 }
 static bool storedFrame(uint8_t* dest){
   auto file=LittleFS.open(framePath(prefs.getUChar("slot",0)),"r");
-  return file&&file.size()==FRAME&&file.read(dest,FRAME)==FRAME&&frameOK(dest,prefs.getString("hash",""));
+  if(file&&file.size()==FRAME&&file.read(dest,FRAME)==FRAME&&frameOK(dest,prefs.getString("hash","")))return true;
+  // Keep the physical image. Ask for a fresh copy even when the server hash is unchanged.
+  if(prefs.isKey("hash")&&!prefs.getBool("uncertain",false))prefs.putBool("uncertain",true);
+  return false;
 }
 static bool refreshStored(){
-  const String hash=currentNotice()==Notice::Air?prefs.getString("hash",""):visibleHash();
+  const Notice notice=currentNotice();
+  const String hash=notice==Notice::Air||notice==Notice::Charge?prefs.getString("hash",""):visibleHash();
   if(!storageReady||hash.isEmpty()||waitSeconds())return false;
   Buf copy(FRAME);
   return copy.data&&storedFrame(copy.data)&&displayImage(copy.data,hash,prefs.getString("layout","full"),true);
@@ -205,24 +211,26 @@ static bool refreshStored(){
 static bool showNotice(Notice kind){
  if(kind==Notice::Air)return false;
  if(currentNotice()==kind&&!prefs.getBool("uncertain",false)&&(ageSeconds()<CARE||kind==Notice::Charge))return true;
- if(!storageReady||waitSeconds())return false;
- Buf page(FRAME),clean(FRAME);
- if(!page.data||!clean.data)return false;
+ if(waitSeconds())return false;
+ Buf page(FRAME);
+ if(!page.data)return false;
  NoticePage canvas(page.data);
- if(storedFrame(clean.data))canvas.card(clean.data,prefs.getString("layout","full"));
- canvas.banner(kind);
+ if(kind==Notice::Charge)canvas.charge();
+ else{
+  if(!storageReady)return false;
+  Buf clean(FRAME);
+  if(clean.data&&storedFrame(clean.data))canvas.card(clean.data,prefs.getString("layout","full"));
+  canvas.banner(kind);
+ }
  return displayImage(page.data,sha(page.data,FRAME),"full",true,kind);
 }
 static void maintainPanel(){
   if(ageSeconds()<CARE||!storageReady)return;
-  // Air normally expired long ago. If the clean slot failed, still run panel care.
+  // A charge notice stays until the device has power to resume.
   if(currentNotice()!=Notice::None&&currentNotice()!=Notice::Air){showNotice(currentNotice());return;}
   Buf copy(FRAME);
   if(!copy.data)return;
-  if(!storedFrame(copy.data)){
-    if(prefs.isKey("hash"))blankPanel();
-    return;
-  }
+  if(!storedFrame(copy.data))return;
   String layout=prefs.getString("layout","full");
   // Offline for a day: preserve the card and blank the stale dashboard area.
   if(layout!="full"){

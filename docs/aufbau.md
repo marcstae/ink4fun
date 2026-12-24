@@ -156,7 +156,11 @@ In der von `setup` angelegten `.private/devices.json` stehen die App-Adresse und
 .venv/bin/python tools/usb.py info "$PORT" "$MAC"
 ```
 
-Nach der Einrichtung den ersten Bildwechsel abwarten. Ein Rahmen zeigt den QR-Code, der andere bleibt weiss. Ein kurzer Druck links schaltet für eine Stunde den Live-Empfang ein. Die mittlere Taste blendet Zusatzinfos aus und wieder ein. Ein kurzer Druck rechts ruft Post ab oder beendet einen Lüfttipp. Etwa fünf Sekunden halten leert und pausiert das Display.
+Nach der Einrichtung den ersten Bildwechsel abwarten. Ein Rahmen zeigt den QR-Code, der andere bleibt weiss. Ein kurzer Druck links schaltet für eine Stunde den Live-Empfang ein. Die mittlere Taste blendet Zusatzinfos aus und wieder ein. Ein kurzer Druck rechts ruft Post ab oder beendet einen Lüfttipp.
+
+Zum Leeren und Pausieren die rechte Taste fünf Sekunden halten und dann loslassen. Ab zehn Sekunden gilt eine Taste als blockiert. So bleibt das Bild bei dauerhaftem Druck erhalten und die anderen Tasten können den Rahmen weiterhin wecken.
+
+Bei etwa 10 % Restladung hat der [Ladehinweis](bilder/akku.png) Vorrang. Er benötigt weder eine Verbindung noch die gespeicherte Bilddatei. Die Schonpause gilt weiterhin. Bei bereits gemessenen 0 % startet der Rahmen keinen weiteren Bildwechsel. Zum Fortsetzen USB-C anschliessen und rechts kurz drücken. Im Akkubetrieb setzt der Rahmen den Empfang nach der Warnung bei über 15 % fort.
 
 ## 4. Optionale Funkupdates
 
@@ -212,7 +216,7 @@ npm run test:browser
 
 Bei jedem Push und Pull-Request führt [GitHub](../.github/workflows/test.yml) Typprüfung, Node-Tests, zwei Firmware-Simulationen und den Build aus. Die übrigen Python-Tests und die Browsertests laufen lokal.
 
-Der [Paneltest](../tests/test_panel.py) prüft alle Sekundenwerte der Schonpause und des Kontingents mit einer simulierten Uhr und einem simulierten BUSY-Signal. Der [Zustellungstest](../tests/test_air_firmware.py) unterbricht die Stromversorgung an zehn Stellen und prüft unter anderem Tiefschlaf, doppelte Abrufe und eine neue Karte während eines laufenden Farbwechsels. Beide Tests führen den C++-Code der Firmware aus. Das elektrische Verhalten des Panels lässt sich nur am Gerät prüfen.
+Der [Paneltest](../tests/test_panel.py) prüft alle Sekundenwerte der Schonpause und des Kontingents mit einer simulierten Uhr und einem simulierten BUSY-Signal. Der [Zustellungstest](../tests/test_air_firmware.py) unterbricht die Stromversorgung an zehn Stellen und prüft unter anderem Tiefschlaf, doppelte Abrufe und eine neue Karte während eines laufenden Farbwechsels. Er simuliert auch einen klemmenden Knopf, eine beschädigte Bilddatei und die Ladewarnung mit anschliessender Rückkehr zur Karte. Beide Tests führen den C++-Code der Firmware aus. Das elektrische Verhalten des Panels lässt sich nur am Gerät prüfen.
 
 Die [Browsertests](../tests/run.mjs) verwenden temporäre Datenbanken, zwei Browser und simulierte Displays. Dafür müssen die lokalen Ports 8243, 8244 und 3244 frei sein. Mit `CLOCK_TEST=1 npm run test:browser` wartet der Test zusätzlich bis zur nächsten geplanten Freigabe und kontrolliert die Empfangsbestätigung.
 

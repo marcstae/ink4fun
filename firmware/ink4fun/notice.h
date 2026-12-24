@@ -8,6 +8,13 @@ enum class Notice:uint8_t {None,Wifi,Service,Charge,Air};
 // Compose locally in the native two-pixels-per-byte format, even with no WLAN or clock.
 class NoticePage: public Adafruit_GFX {
  uint8_t* pixels;
+ void centered(const char* text,int16_t baseline){
+  int16_t x,y;
+  uint16_t w,h;
+  getTextBounds(text,0,0,&x,&y,&w,&h);
+  setCursor((800-w)/2-x,baseline);
+  print(text);
+ }
  public:
  explicit NoticePage(uint8_t* dest):Adafruit_GFX(800,480),pixels(dest){memset(pixels,0x11,192000);}
  void drawPixel(int16_t x,int16_t y,uint16_t color) override {
@@ -24,19 +31,22 @@ class NoticePage: public Adafruit_GFX {
    drawPixel((800-out)/2+x,(408-out*3/5)/2+y,col&1?b&15:b>>4);
   }
  }
+ void charge(){
+  fillRoundRect(373,181,49,27,5,0);
+  fillRoundRect(376,184,43,21,2,1);
+  fillRoundRect(423,188,5,13,2,0);
+  fillRoundRect(380,188,6,13,1,3);
+  setTextColor(0);
+  setFont(&FreeSansBold12pt7b);centered("Akku leer",248);
+  setFont(&FreeSans12pt7b);centered("Bitte per USB-C laden",284);
+ }
  void banner(Notice kind){
-  const bool charge=kind==Notice::Charge;
   fillRect(18,414,764,2,0);
-  if(charge){
-   for(int i=0;i<3;i++)drawRoundRect(43+i,437+i,43-2*i,24-2*i,4,0);
-   fillRect(87,443,4,12,0);fillRect(49,443,5,12,3);
-  }else{
-   fillCircle(65,449,18,3);
-   fillRoundRect(63,437,5,15,2,1);fillCircle(65,458,3,1);
-  }
+  fillCircle(65,449,18,3);
+  fillRoundRect(63,437,5,15,2,1);fillCircle(65,458,3,1);
   setTextColor(0);setFont(&FreeSansBold12pt7b);setCursor(112,458);
-  print(charge?"Akku fast leer":kind==Notice::Wifi?"Kein WLAN":"App nicht erreichbar");
+  print(kind==Notice::Wifi?"Kein WLAN":"App nicht erreichbar");
   setFont(&FreeSans12pt7b);setCursor(412,458);
-  print(charge?"Bitte USB-C anschliessen":"Automatischer Neuversuch");
+  print("Automatischer Neuversuch");
  }
 };

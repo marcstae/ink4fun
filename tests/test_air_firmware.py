@@ -11,6 +11,7 @@ class OverlayTest(unittest.TestCase):
         ino = (root / "ink4fun.ino").read_text()
         panel = (root / "panel.h").read_text()
         notice = (root / "notice.h").read_text()
+        power = (root / "power.h").read_text()
 
         def part(source, start, end):
             return source[source.index(start):source.index(end, source.index(start))]
@@ -41,7 +42,7 @@ uint32_t millis(){return ms;}
 bool before(uint32_t deadline){return deadline&&int32_t(deadline-ms)>0;}
 long constrain(long n,long a,long b){return min(max(n,a),b);}
 bool storageReady=true,paused=false,userWake=false,maskInfos=false,contact=false,updating=false;
-int percent=20,powerSource=0,failures=0,draws=0,stores=0,updates=0;
+int percent=20,powerSource=0,failures=0,draws=0,stores=0,updates=0,reads=0,reports=0;
 bool otaPendingVerify(){return updating;}
 void otaConfirm(){updating=false;}
 void runUpdate(bool){++updates;}
@@ -79,7 +80,7 @@ struct File {
  explicit operator bool(){return true;}
  size_t size(){return FRAME;}
  size_t write(const uint8_t* data,size_t n){*value=*data;++stores;return n;}
- size_t read(uint8_t* data,size_t n){memset(data,*value,n);return n;}
+ size_t read(uint8_t* data,size_t n){++reads;memset(data,*value,n);return n;}
  void close(){}
 };
 struct {
@@ -100,11 +101,23 @@ struct NoticePage {
  uint8_t* pixels;
  NoticePage(uint8_t* p):pixels(p){}
  void card(uint8_t*,String){}
+ void charge(){*pixels='k';}
  void banner(Notice){*pixels='d';}
 };
 ''' + panel[panel.index('static bool drawFrame'):] + r'''
-void goSleep(uint32_t seconds){planned=seconds;secondsAtBoot=ageSeconds();}
-''' + part(ino, 'static void restoreAge()', 'static uint32_t quietRemaining') + r'''
+constexpr int LOW=0,HIGH=1,WIFI_OFF=0,ESP_EXT1_WAKEUP_ANY_LOW=1;
+using gpio_num_t=int;
+struct {template<class... T>void printf(T...){}void flush(){}} Serial;
+struct {bool off=false;void mode(int v){off=v==WIFI_OFF;}} WiFi;
+void digitalWrite(int,int){}
+void gpio_hold_en(int){}
+void rtc_gpio_pullup_en(int){}
+void rtc_gpio_pulldown_dis(int){}
+uint64_t wakeMask=0;
+void esp_sleep_enable_ext1_wakeup(uint64_t keys,int){wakeMask=keys;}
+void esp_sleep_enable_timer_wakeup(uint64_t us){planned=us/1000000;}
+void esp_deep_sleep_start(){}
+''' + power[power.index('RTC_DATA_ATTR static uint64_t stuckKeys'):] + part(ino, 'static void restoreAge()', 'static bool connectProfile') + r'''
 void wake(uint32_t seconds){epoch=time(nullptr)+seconds;ms=0;referenceMs=0;restoreAge();}
 constexpr unsigned FW_VERSION=1;
 const String original="123456789abcdef",other="111111111111111";
@@ -133,7 +146,6 @@ struct HTTPClient {
 struct NetworkClientSecure{};
 bool startRequest(NetworkClientSecure&,HTTPClient&){request.clear();return true;}
 struct {void addHeaders(HTTPClient&){}void sent(){}} climate;
-struct {template<class... T>void printf(T...){}} Serial;
 std::vector<String> acks;
 int airAck=200,ordinaryAck=200;
 int confirm(const String& id,const String& hash,const String& proof){
@@ -143,10 +155,13 @@ int confirm(const String& id,const String& hash,const String& proof){
  if(status==409){response={200,"full",other,String(64,'c')};ordinaryAck=200;}
  return status;
 }
-constexpr int LOW=0,HIGH=1;
 int held=-1;
 int digitalRead(int pin){return pin==held?LOW:HIGH;}
-''' + part(ino, 'static bool canOfferAir(', 'static bool fetchPost(') + part(ino, 'static uint32_t pressedAt', 'static void protect(') + r'''
+bool fetchPost(bool low){
+ assert(low&&WiFi.off&&currentNotice()==Notice::Charge&&panel=='k');
+ ++reports;return false;
+}
+''' + part(ino, 'static bool canOfferAir(', 'static bool fetchPost(') + part(ino, 'static bool reservePower()', 'static void protect(') + r'''
 bool fetch(bool low=false){int status=0;return poll(status,low);}
 void clean(){
  air={};response={};ordinaryAck=airAck=200;acks.clear();busyError=false;
@@ -154,6 +169,9 @@ void clean(){
  LittleFS.slots["/a.frame"]='a';panel='a';draws=stores=updates=0;
  userWake=maskInfos=recovering=false;restDebt=0;secondsAtBoot=0;referenceMs=0;ms=100;sleptAt=0;
  epoch=1800000000;percent=20;powerSource=0;
+ paused=updating=WiFi.off=false;storageReady=true;reads=reports=0;
+ stuckKeys=wakeKeys=wakeMask=0;manualUntil=serialUntil=planned=0;
+ held=-1;for(auto& t:pressedAt)t=0;
 }
 void start(){
  assert(fetch()&&request["X-Air"]=="ready"&&request["X-Visible"]==String(64,'a'));
@@ -209,10 +227,54 @@ int main(){
  assert(panel=='a'&&prefs.n["airEnd"]==1);epoch=1800000000;ms+=600000;
  assert(!ready()&&prefs.n["airEnd"]>1700000000);
  clean();start();assert(showNotice(Notice::Charge));
- assert(panel=='d'&&!air.card[0]&&stores==0&&currentNotice()==Notice::Charge);
+ assert(panel=='k'&&!air.card[0]&&stores==0&&currentNotice()==Notice::Charge);
  clean();start();LittleFS.slots["/a.frame"]='x';ms+=CARE*1000;
  restoreExpiredAir();maintainPanel();
- assert(panel==0x11&&draws==2&&currentNotice()==Notice::None);
+ assert(panel=='b'&&draws==1&&prefs.n["uncertain"]&&visibleHash().empty());
+ response={200,"right",original,String(64,'a')};
+ assert(fetch()&&request["X-Visible"].empty()&&panel=='a'&&stores==1);
+ assert(refreshStored()&&panel=='a'&&stores==1);
+
+ // The reserve screen needs no network, clean slot, or working filesystem.
+ for(int level=0;level<=10;++level){
+  clean();percent=level;serialUntil=30000;storageReady=false;
+  assert(reservePower()&&planned==14400&&reads==0&&stores==0&&acks.empty());
+  assert(draws==(level>0)&&reports==(level>=6));
+  if(!level){assert(panel=='a');continue;}
+  assert(panel=='k'&&visibleHash().empty()&&prefs.s["hash"]==String(64,'a'));
+  wake(14400);percent=15;assert(reservePower()&&draws==1);
+  wake(14400);percent=-1;assert(reservePower()&&draws==1);
+  wake(14400);percent=0;assert(reservePower()&&draws==1);
+  powerSource=1;storageReady=true;
+  assert(!reservePower()&&refreshStored()&&panel=='a'&&stores==0&&draws==2);
+ }
+ clean();percent=11;assert(!reservePower());percent=-1;assert(!reservePower());
+ percent=9;updating=true;assert(!reservePower());updating=false;
+ assert(reservePower()&&draws==1);percent=16;assert(!reservePower());
+ response={200,"full",other,String(64,'c')};
+ assert(fetch()&&panel=='c'&&acks.size()==1&&acks[0]==other);
+
+ // A depleted frame still waits for panel rest. Night blocks radio use, not the notice.
+ clean();percent=7;restDebt=BURST*REST;epoch=1798156740; // 00:59 in Zurich
+ assert(!quietRemaining()&&reservePower()&&planned==180&&draws==0);
+ wake(180);assert(quietRemaining()&&reservePower()&&draws==1&&reports==0&&panel=='k');
+ clean();percent=9;busyError=true;assert(reservePower()&&draws==1&&reports==0);
+ busyError=false;wake(planned);assert(reservePower()&&draws==2&&panel=='k'&&reports==1);
+
+ // Continuous pressure in a parcel cannot erase a card or cause an immediate wake loop.
+ for(int button:{KEY_R,KEY_M,KEY_L}){
+  clean();held=button;wakeKeys=1ULL<<button;buttons();
+  ms+=5001;buttons();assert(!paused&&draws==0);
+  ms+=4999;buttons();buttons();sleepNow(1800);
+  assert(stuckKeys==(1ULL<<button)&&!(wakeMask&stuckKeys)&&wakeMask&&planned==1800);
+  wake(1800);buttons();held=-1;buttons();
+  assert(!stuckKeys&&!userWake&&!paused&&!maskInfos&&!manualUntil&&draws==0);
+  held=button;buttons();ms+=50;held=-1;buttons();assert(userWake);
+ }
+ clean();held=KEY_R;buttons();ms+=5000;held=-1;buttons();
+ assert(paused&&panel==0x11&&draws==1);
+ clean();percent=10;held=KEY_R;buttons();ms+=5000;held=-1;buttons();
+ assert(!paused&&reservePower()&&draws==1&&panel=='k');
  clean();start();response.status=204;response.hash=String(64,'d');
  assert(!fetch());restoreExpiredAir();assert(panel=='a'&&draws==2&&acks.size()==1);
  clean();start();assert(!fetch());assert(acks.size()==1&&draws==1);

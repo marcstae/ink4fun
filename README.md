@@ -146,11 +146,11 @@ Links die normale Ansicht, rechts die Karte nach dem Vollbildtipp. Nur wenn eine
 
 Ein Tipp auf den Akku öffnet den **Displaystatus**. Sobald mindestens ein Tag mit messbarem Verbrauch vorliegt, schätzt die App die Zeit bis zur Ladewarnung. Neuere Messungen zählen stärker.
 
-Bei etwa **10 %** versucht der Rahmen, die Karte mit einem Ladehinweis zu zeigen. Für diesen letzten Bildwechsel muss noch genug Energie vorhanden sein. Ist der Akku bereits leer, bleibt das zuletzt geschriebene Bild stehen.
+Bei etwa **10 %** geht der Rahmen in den Stromsparmodus. Er nutzt die Reserve, um «Akku leer» anzuzeigen. Das klappt auch ohne WLAN. Die letzte Karte bleibt gespeichert. Fällt der Strom vor oder während des Bildwechsels aus, kann der Hinweis fehlen.
 
-<p align="center"><img src="docs/bilder/akku.png" width="720" alt="Unter der Schlittelkarte steht «Akku fast leer – Bitte USB-C anschliessen»"></p>
+<p align="center"><img src="docs/bilder/akku.png" width="560" alt="Ein kleines Batteriesymbol über dem Hinweis «Akku leer · Bitte per USB-C laden»"></p>
 
-Zum Laden USB-C anschliessen und kurz eine Taste drücken. Sonst kann es im Stromsparmodus bis zu vier Stunden dauern, bis der Rahmen das Kabel bemerkt.
+Zum Laden USB-C anschliessen und kurz rechts drücken. Der Rahmen holt die aktuelle Karte. Fehlt die Verbindung, greift er auf die gespeicherte Karte zurück. Ohne Tastendruck prüft er den Ladestand nach vier Stunden, während der Nachtruhe gegebenenfalls später.
 
 Ein kurzer Netzausfall lässt die Karte unverändert. Frühestens 30 Minuten nach dem ersten fehlgeschlagenen Abruf unterscheidet der Rahmen zwischen fehlendem WLAN und einer nicht erreichbaren App. Er versucht es selbständig wieder.
 

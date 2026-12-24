@@ -32,13 +32,16 @@ static int battery(){
  for(int i=1;i<9;i++)if(mv<=v[i])return p[i-1]+(mv-v[i-1])*(p[i]-p[i-1])/(v[i]-v[i-1]);
  return 100;
 }
+// A key wedged in a bag would otherwise wake the ESP immediately on every sleep.
+RTC_DATA_ATTR static uint64_t stuckKeys=0;
 static void goSleep(uint32_t seconds){
   digitalWrite(LED_PIN,HIGH);gpio_hold_en((gpio_num_t)LED_PIN);
-  const uint64_t keys=(1ULL<<KEY_L)|(1ULL<<KEY_R)|(1ULL<<KEY_M);
+  const uint64_t keys=((1ULL<<KEY_L)|(1ULL<<KEY_R)|(1ULL<<KEY_M))&~stuckKeys;
   for(int pin:{KEY_L,KEY_R,KEY_M}){
     rtc_gpio_pullup_en((gpio_num_t)pin);rtc_gpio_pulldown_dis((gpio_num_t)pin);
   }
-  esp_sleep_enable_ext1_wakeup(keys,ESP_EXT1_WAKEUP_ANY_LOW);
+  if(keys)esp_sleep_enable_ext1_wakeup(keys,ESP_EXT1_WAKEUP_ANY_LOW);
+  if(stuckKeys&&!seconds)seconds=300;
   secondsAtBoot=ageSeconds();
   if(seconds)esp_sleep_enable_timer_wakeup(uint64_t(seconds)*1000000);
   Serial.printf("Sleep %u s\n",seconds);

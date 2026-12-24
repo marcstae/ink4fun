@@ -151,9 +151,9 @@ static void restoreAge(){
  sleptAt=0;
  if(!prefs.isKey("hash")&&!prefs.getBool("uncertain",false))secondsAtBoot=REST;
 }
-static void sleepNow(uint32_t t){
+static void sleepNow(uint32_t t,bool localOnly=false){
  sleptAt=time(nullptr);
- if(t&&powerSource!=1)t=batterySleep(sleptAt,t);
+ if(t&&!localOnly&&powerSource!=1)t=batterySleep(sleptAt,t);
  // Even a failed poll or a quiet period must not strand the overlay overnight.
  if(t&&currentNotice()==Notice::Air){
   if(air.card[0])t=min(t,max<uint32_t>(1,air.remaining(ageSeconds())));
@@ -349,31 +349,52 @@ static bool fetchPost(bool low){
  }
  return false;
 }
+static bool reservePower(){
+ const bool warned=currentNotice()==Notice::Charge;
+ if(!inReserve(powerSource==1,percent,warned)||otaPendingVerify())return false;
+ air.dismiss();
+ if((!warned||prefs.getBool("uncertain",false))&&percent>0){
+  // Spend the last usable charge on the panel before powering the radio.
+  WiFi.mode(WIFI_OFF);
+  if(waitSeconds()){sleepNow(waitSeconds(),true);return true;}
+  if(showNotice(Notice::Charge)&&percent>=6&&percent<=RESERVE&&!quietRemaining())fetchPost(true);
+ }
+ sleepNow(14400);
+ return true;
+}
 static uint32_t pressedAt[3]={};
-static bool longPress=false;
 static uint64_t wakeKeys=0;
 static void buttons(){
  int keys[]={KEY_R,KEY_M,KEY_L};
+ const uint32_t now=max<uint32_t>(1,millis()); // zero means released
  for(int i=0;i<3;i++){
   const uint64_t bit=1ULL<<keys[i];
-  if(digitalRead(keys[i])==LOW){
-   if(!pressedAt[i])pressedAt[i]=millis();
-   if(i==0&&!longPress&&millis()-pressedAt[i]>5000){
-    longPress=true;
-    if(!paused&&blankPanel()){paused=true;prefs.putBool("pause",true);}
-   }
-  }else if(pressedAt[i]||(wakeKeys&bit)){
-   // EXT1 records even a key released while the ESP was booting. Consume it once.
-   if(!longPress&&((wakeKeys&bit)||millis()-pressedAt[i]>35)){
-     if(paused){paused=false;prefs.putBool("pause",false);}
-     if(i==2)manualUntil=millis()+3600000;
-     if(i==1)maskInfos=!maskInfos;
-     if(i==0||maskInfos)air.dismiss();
-     userWake=true;
-     nextPoll=0;
-   }
-   wakeKeys&=~bit;pressedAt[i]=0;if(i==0)longPress=false;
+  const bool down=digitalRead(keys[i])==LOW;
+  if(stuckKeys&bit){
+   if(!down)stuckKeys&=~bit;
+   continue;
   }
+  const uint32_t held=pressedAt[i]?now-pressedAt[i]:0;
+  if(held>=10000){
+   if(down)stuckKeys|=bit;
+  }else if(down){
+   if(!pressedAt[i])pressedAt[i]=now;
+   continue;
+  }else if(i==0&&held>=5000){
+   // Clear only on deliberate release. Continuous pressure must never erase a card.
+   if(!paused&&!inReserve(powerSource==1,percent,currentNotice()==Notice::Charge)&&blankPanel()){
+    paused=true;prefs.putBool("pause",true);
+   }
+  }else if((wakeKeys&bit)||held>35){
+   // EXT1 records even a key released while the ESP was booting. Consume it once.
+   if(paused){paused=false;prefs.putBool("pause",false);}
+   if(i==2)manualUntil=millis()+3600000;
+   if(i==1)maskInfos=!maskInfos;
+   if(i==0||maskInfos)air.dismiss();
+   userWake=true;
+   nextPoll=0;
+  }
+  wakeKeys&=~bit;pressedAt[i]=0;
  }
 }
 static void protect(void*){
@@ -414,24 +435,16 @@ void loop(){
  if(!before(serialUntil))serialUntil=0;
  static uint32_t pet=0;
  if(millis()-pet>10000){esp_timer_restart(watchdog,210000000ULL);pet=millis();}
- processSerial();buttons();
- if(pressedAt[0]||pressedAt[1]||pressedAt[2]){delay(15);return;}
- if(paused){sleepNow(0);return;}
+ processSerial();
  if(!before(nextPower)){
   int previous=powerSource;
   checkPower();percent=battery();nextPower=millis()+10000;
   if(previous!=powerSource&&powerSource>=0)nextPoll=0;
  }
- const bool warned=currentNotice()==Notice::Charge;
- if(inReserve(powerSource==1,percent,warned)&&!otaPendingVerify()){
-  air.dismiss();
-  if(before(serialUntil)){delay(30);return;}
-  if((!warned||prefs.getBool("uncertain",false))&&percent>0){
-   if(waitSeconds()){sleepNow(waitSeconds());return;}
-   if(showNotice(Notice::Charge)&&percent>=6&&!quietRemaining())fetchPost(true);
-  }
-  sleepNow(14400);return;
- }
+ buttons();
+ if(pressedAt[0]||pressedAt[1]||pressedAt[2]){delay(15);return;}
+ if(paused){sleepNow(0);return;}
+ if(reservePower())return;
  // A reboot with an uncertain panel must allow a full rest before the confirming refresh.
  if(otaPendingVerify()&&millis()>(150+REST)*1000){esp_ota_mark_app_invalid_rollback_and_reboot();ESP.restart();}
  uint32_t quiet=quietRemaining();
@@ -441,7 +454,10 @@ void loop(){
   sleepNow(quiet);return;
  }
  if(air.card[0]&&!air.remaining(ageSeconds())){air.dismiss();nextPoll=0;}
- if(!before(nextPoll)&&(!config["wifi"].size()||!config["host"].as<String>().length()))restoreExpiredAir();
+ if(!before(nextPoll)&&(!config["wifi"].size()||!config["host"].as<String>().length())){
+  if(currentNotice()==Notice::Charge)refreshStored();
+  restoreExpiredAir();
+ }
  else if(!before(nextPoll)){
   contact=false;
   bool ok=fetchPost(false);
@@ -450,7 +466,10 @@ void loop(){
   if(contact)outage=0;
   else if(!ok){
    uint32_t grace=graceRemaining(outage,time(nullptr));
-   if(grace)nap=min(nap,grace);
+   if(grace){
+    nap=min(nap,grace);
+    if(currentNotice()==Notice::Charge)refreshStored();
+   }
    else if(waitSeconds())nap=min(nap,waitSeconds());
    else if(currentNotice()==Notice::None||currentNotice()==Notice::Charge||currentNotice()==Notice::Air||prefs.getBool("uncertain",false))
     showNotice(hadWifi?Notice::Service:Notice::Wifi);
