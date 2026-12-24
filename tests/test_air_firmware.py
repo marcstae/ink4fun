@@ -20,6 +20,7 @@ class OverlayTest(unittest.TestCase):
 #include <cassert>
 #include <cstdlib>
 #include <map>
+#include <random>
 #include <string>
 #include <vector>
 #include <schedule.h>
@@ -284,6 +285,35 @@ int main(){
   }
  }
  assert(cuts==10);
+
+ // Reproducible sequences of ordinary draws, duplicate images, BUSY failures
+ // and deep sleep. The reference gains credits only for elapsed idle seconds.
+ std::mt19937 random(20261224);
+ for(int series=0;series<100;series++){
+  clean();prefs.n["changes"]=0;
+  unsigned credits=540,guard=0;
+  for(int action=0;action<1000;action++){
+   const unsigned dt=random()%4==0?random()%541:random()%100;
+   if(dt&&random()%3==0){sleepNow(dt);wake(dt);}
+   else ms+=dt*1000;
+   credits=min(540U,credits+dt);guard=guard>dt?guard-dt:0;
+   const bool duplicate=!recovering&&random()%7==0;
+   uint8_t pixel=duplicate?panel:panel=='a'?'b':'a';
+   busyError=random()%11==0;
+   const int before=draws;
+   const bool done=displayImage(&pixel,String(64,pixel),"full");
+   if(duplicate)assert(done&&draws==before);
+   else if(credits<180||guard)assert(!done&&draws==before);
+   else{
+    assert(draws==before+1&&done!=busyError);
+    credits-=180;
+    if(busyError)guard=180;
+   }
+   assert(changesLeft(ageSeconds())==(guard?0:credits/180));
+   assert(waitSeconds()==max(guard,credits<180?180-credits:0U));
+   assert(waitSeconds(2)==max(guard,credits<360?360-credits:0U));
+  }
+ }
 }
 '''
         with TemporaryDirectory() as tmp:

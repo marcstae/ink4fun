@@ -102,6 +102,16 @@ Die App speichert den Link verschlüsselt in der privaten Serverkonfiguration. D
 
 Die Firmware ist für das **E1002 mit 7,3 Zoll Spectra 6**, ESP32-S3, 32 MiB Flash und 8 MiB OPI-PSRAM gebaut. Die letzte geprüfte Karte liegt im internen Flash. Eine SD-Karte ist dafür optional.
 
+### Bildwechsel und Schonpause
+
+Jeder Rahmen hat Platz für drei schnelle Bildwechsel. Ein Wechsel kostet 180 Sekunden Ruhe. Die [Firmware](../firmware/ink4fun/panel.h) addiert auch kurze Pausen. Liegen zwischen drei Wechseln 90 und 60 Sekunden Ruhe, kann die nächste Karte nach weiteren 30 Sekunden erscheinen. Die Zeit für den Farbwechsel zählt dabei nicht mit.
+
+Vor der Bildausgabe merkt sich der Rahmen den begonnenen Versuch im Flash. Bricht die Ausgabe ab, schützt eine separate dreiminütige Pause das Panel. Ein Neustart während der Pause belastet das Kontingent kein zweites Mal.
+
+Beim nächsten Abruf meldet der Rahmen zwei Wartezeiten. `X-Wait` gilt für neue Post, `X-Widget-Wait` für Änderungen an einer bereits bestätigten Karte. Der [Server](../src/server/device.ts) wartet mit solchen Änderungen, bis mindestens zwei Wechsel frei sind. Steht in den nächsten 250 Sekunden eine geplante Karte an, hat diese ebenfalls Vorrang. Ältere Firmware sendet nur `X-Wait` und kann weiterhin Post abrufen.
+
+### Firmware bauen
+
 Die Hardwarewerkzeuge sind auf macOS ausgelegt. Die getestete Kombination verwendet Python 3.12, Arduino CLI 1.6.0, ESP32-Core 4.0.0, GxEPD2 1.6.9, Adafruit GFX 2.0.0 und ArduinoJson 7.4.3. Prüfe bei anderen Installationen die Pfade zum ESP32-Werkzeugpaket in [build.sh](../tools/build.sh), [backup.py](../tools/backup.py) und [flash.py](../tools/flash.py).
 
 ```sh
@@ -200,7 +210,9 @@ npm run build
 npm run test:browser
 ```
 
-Bei jedem Push und Pull-Request führt [GitHub](../.github/workflows/test.yml) Typprüfung, Node-Tests und Build aus. Die Python- und Browsertests laufen nur lokal.
+Bei jedem Push und Pull-Request führt [GitHub](../.github/workflows/test.yml) Typprüfung, Node-Tests, zwei Firmware-Simulationen und den Build aus. Die übrigen Python-Tests und die Browsertests laufen lokal.
+
+Der [Paneltest](../tests/test_panel.py) prüft alle Sekundenwerte der Schonpause und des Kontingents mit einer simulierten Uhr und einem simulierten BUSY-Signal. Der [Zustellungstest](../tests/test_air_firmware.py) unterbricht die Stromversorgung an zehn Stellen und prüft unter anderem Tiefschlaf, doppelte Abrufe und eine neue Karte während eines laufenden Farbwechsels. Beide Tests führen den C++-Code der Firmware aus. Das elektrische Verhalten des Panels lässt sich nur am Gerät prüfen.
 
 Die [Browsertests](../tests/run.mjs) verwenden temporäre Datenbanken, zwei Browser und simulierte Displays. Dafür müssen die lokalen Ports 8243, 8244 und 3244 frei sein. Mit `CLOCK_TEST=1 npm run test:browser` wartet der Test zusätzlich bis zur nächsten geplanten Freigabe und kontrolliert die Empfangsbestätigung.
 
