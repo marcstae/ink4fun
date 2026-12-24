@@ -16,19 +16,33 @@ extern Preferences prefs;
 extern bool storageReady;
 RTC_DATA_ATTR uint32_t secondsAtBoot=0;
 static uint32_t referenceMs=0;
-static uint8_t usedChanges=0;
+// Seconds of quiet still owed at the end of the last waveform. Drawing time
+// never counts as rest. Keep partial intervals, but never bank more than BURST.
+static uint16_t restDebt=0;
+static bool recovering=false;
 static uint32_t ageSeconds(){return secondsAtBoot+(millis()-referenceMs)/1000;}
-// Refill one slot per uninterrupted rest interval since the last completed cycle.
+static uint16_t debtAfter(uint32_t age){return age<restDebt ? restDebt-age : 0;}
+static uint8_t occupied(uint16_t seconds){return (seconds+REST-1)/REST;}
 static uint8_t changesLeft(uint32_t age){
-  return age/REST>=usedChanges ? BURST : BURST-usedChanges+age/REST;
+  if(recovering&&age<REST)return 0;
+  return BURST-occupied(debtAfter(age));
 }
-static uint32_t waitSeconds(){
-  uint32_t age=ageSeconds();
-  return changesLeft(age) ? 0 : REST-age;
+static uint32_t waitSeconds(uint8_t needed=1){
+  const uint32_t age=ageSeconds(),debt=debtAfter(age),limit=(BURST-needed)*REST;
+  const uint32_t wait=debt>limit ? debt-limit : 0;
+  if(recovering&&age<REST&&wait<REST-age)return REST-age;
+  return wait;
 }
 static void restoreChanges(){
-  uint8_t used=prefs.getUChar("changes",prefs.isKey("hash")?1:0);
-  usedChanges=prefs.getBool("uncertain",false)||used>BURST ? BURST : used;
+  recovering=prefs.getBool("uncertain",false);
+  restDebt=prefs.getUShort("restDebt",0);
+  if(restDebt>BURST*REST){restDebt=BURST*REST;return;}
+  // Earlier firmware stored only completed cycles. Allow for one interrupted
+  // attempt on migration. A new-format record already includes that attempt.
+  const unsigned used=prefs.getUChar("changes",prefs.isKey("hash")?1:0);
+  if(!restDebt||(!recovering&&occupied(restDebt)!=used)){
+    restDebt=used>=BURST ? BURST*REST : (used+unsigned(recovering))*REST;
+  }
 }
 static String sha(const uint8_t* data,size_t size) {
   uint8_t digest[32];size_t n;
@@ -53,9 +67,7 @@ class Panel : public GxEPD2_730c_GDEP073E01 {
 };
 static Panel screen;
 static SPIClass hspi(HSPI);
-static bool drawFrame(const uint8_t* packed) {
-  const uint8_t left=changesLeft(ageSeconds());
-  if(!left)return false;
+static bool drivePanel(const uint8_t* packed) {
   digitalWrite(LED_PIN,LOW);
   // The installed SD card shares SCK/MOSI. Power it with CS high before any clocks.
   constexpr int SD_CS=14,SD_DET=15,SD_EN=16;
@@ -114,9 +126,20 @@ static bool drawFrame(const uint8_t* packed) {
   pinMode(SD_CS,INPUT);
   digitalWrite(SD_EN,LOW);
   digitalWrite(LED_PIN,HIGH);
-  usedChanges=done ? BURST-left+1 : BURST;
-  secondsAtBoot=0;referenceMs=millis();
   Serial.printf("Panel %s %u ms\n",done?"OK":"BUSY ERROR",elapsed);
+  return done;
+}
+static bool drawFrame(const uint8_t* packed){
+  const uint32_t age=ageSeconds();
+  if(!changesLeft(age))return false;
+  // Persist exactly one charge before driving the panel. Rebooting during the
+  // waveform keeps this charge and starts a separate, full safety pause.
+  const uint16_t next=debtAfter(age)+REST;
+  if(!prefs.putUShort("restDebt",next))return false;
+  const bool done=drivePanel(packed);
+  restDebt=next;
+  secondsAtBoot=0;referenceMs=millis();
+  recovering=true; // Cleared only after the frame and its timestamp commit.
   return done;
 }
 // Write the inactive copy before touching the panel. NVS commits the new slot only after BUSY.
@@ -144,7 +167,9 @@ static bool displayImage(const uint8_t* data,const String& digest,const String& 
   // A reset mid-waveform must leave a durable instruction to restore the clean slot.
   if(notice==Notice::Air&&!prefs.putUChar("notice",uint8_t(notice)))return false;
   if(!drawFrame(data))return false;
-  if(prefs.getUChar("changes",0)!=usedChanges&&!prefs.putUChar("changes",usedChanges))return false;
+  // Keep the old rounded counter readable by a rollback firmware.
+  const uint8_t used=occupied(restDebt);
+  if(prefs.getUChar("changes",0)!=used&&!prefs.putUChar("changes",used))return false;
   if(store){
     if(!prefs.putUChar("slot",slot) || !prefs.putString("hash",digest) || !prefs.putString("layout",layout))return false;
   }
@@ -157,7 +182,9 @@ static bool displayImage(const uint8_t* data,const String& digest,const String& 
   if(currentNotice()!=notice&&!prefs.putUChar("notice",uint8_t(notice)))return false;
   // A USB/offline refresh without a clock supersedes the old panel's timestamp too.
   if(!prefs.putULong64("refreshed",now>1700000000?now:0))return false;
-  return prefs.putBool("uncertain",false)>0;
+  if(!prefs.putBool("uncertain",false))return false;
+  recovering=false;
+  return true;
 }
 static bool blankPanel(){
   Buf blank(FRAME);

@@ -63,7 +63,7 @@ int main(){
     def test_changes_and_busy(self):
         source=(Path(__file__).resolve().parents[1]/'firmware/ink4fun/panel.h').read_text()
         timing=source[source.index('constexpr size_t FRAME'):source.index('static String sha')]
-        draw=source[source.index('static bool drawFrame'):source.index('// Write the inactive')]
+        draw=source[source.index('static bool drivePanel'):source.index('static String framePath')]
         code=r'''
 #include <cstdint>
 #include <cstdio>
@@ -82,10 +82,13 @@ void pinMode(int pin,int mode){modes[pin]=mode;}
 int SPISettings(int hz,int,int){assert(hz==1000000);return 1;}
 struct Preferences{
   bool uncertain=false;
+  uint16_t debt=0;
   int saved=-1;
   bool isKey(const char*){return true;}
   bool getBool(const char*,bool){return uncertain;}
   uint8_t getUChar(const char*,uint8_t fallback){return saved<0?fallback:saved;}
+  uint16_t getUShort(const char*,uint16_t){return debt;}
+  bool putUShort(const char*,uint16_t v){debt=v;return true;}
 } prefs;
 struct Driver{
   void (*busy)(const void*)=nullptr;
@@ -115,11 +118,38 @@ struct Driver{
 ''' +timing+draw+r'''
 int main(){
   auto left=[](){return changesLeft(ageSeconds());};
-  auto draw=[](){bool ok=drawFrame(nullptr);assert(!levels[16]&&modes[14]==INPUT);return ok;};
+  // Independent reference model: each idle second earns one credit, and a
+  // waveform costs 180. Exhaust the entire state space at one-second resolution.
+  constexpr unsigned capacity=BURST*REST;
+  for(int interrupted=0;interrupted<=1;interrupted++){
+    recovering=interrupted;
+    for(unsigned spent=0;spent<=capacity;spent++){
+      restDebt=spent;
+      unsigned credits=capacity-spent;
+      for(unsigned age=0;age<=capacity+1;age++){
+        secondsAtBoot=age;
+        const unsigned lock=interrupted&&age<REST ? REST-age : 0;
+        assert(left()==(lock?0:credits/REST));
+        for(unsigned slots=1;slots<=BURST;slots++){
+          unsigned missing=credits>=slots*REST ? 0 : slots*REST-credits;
+          assert(waitSeconds(slots)==(missing>lock?missing:lock));
+        }
+        if(credits<capacity)++credits;
+      }
+    }
+  }
+  secondsAtBoot=0;restDebt=0;recovering=false;
+  auto draw=[](){
+    bool ok=drawFrame(nullptr);
+    if(ok){prefs.saved=occupied(restDebt);recovering=false;}
+    assert(!levels[16]&&modes[14]==INPUT);
+    return ok;
+  };
   assert(left()==3 && draw() && left()==2 && waitSeconds()==0);
-  prefs.saved=usedChanges; usedChanges=0; restoreChanges();
+  restDebt=0;restoreChanges();
   assert(left()==2 && draw() && left()==1 && waitSeconds()==0);
-  assert(draw() && left()==0 && waitSeconds()==180);
+  assert(waitSeconds(2)==180);
+  assert(draw() && left()==0 && waitSeconds()==180 && waitSeconds(2)==360);
   uint32_t t=now;
   assert(!draw() && now==t);
   delay(179999); assert(!draw() && waitSeconds()==1);
@@ -127,6 +157,13 @@ int main(){
   delay(180000); assert(left()==1);
   delay(180000); assert(left()==2);
   delay(180000); assert(left()==3);
+  // Two partial rest periods add up. Driver time and idle time at capacity do not.
+  assert(draw());delay(90000);assert(draw() && waitSeconds(2)==90);
+  restDebt=0;restoreChanges();assert(waitSeconds(2)==90);
+  delay(60000);assert(draw() && !left() && waitSeconds()==30);
+  delay(29999);assert(!draw() && waitSeconds()==1);
+  delay(1);assert(left()==1 && waitSeconds(2)==180);
+  delay(360000);assert(left()==3);
   driverMs=7;busyOn=19;busyOff=26240;
   assert(draw() && left()==2);
   delay(1800000);busyOn=700;
@@ -146,15 +183,18 @@ int main(){
   delay(1800000);busyOff=0;n=refreshes;
   assert(!draw() && refreshes==n+2 && waitSeconds()==180);
   delay(179999);assert(!draw() && waitSeconds()==1);
-  delay(1);busyOn=1;busyOff=26000;assert(draw() && waitSeconds()==180);
+  delay(1);busyOn=1;busyOff=26000;assert(left()==3 && draw() && left()==2);
   delay(540000);busyOff=90000;n=refreshes;
   assert(!draw() && refreshes==n+1 && waitSeconds()==180);
   delay(540000);driverMs=200;busyOff=190;n=refreshes;
   assert(!draw() && refreshes==n+1 && waitSeconds()==180);
   delay(540000);driverMs=7;missPower=2;busyOff=0;n=refreshes;
   assert(!draw() && refreshes==n && waitSeconds()==180);
-  prefs.saved=1;prefs.uncertain=true;restoreChanges();assert(left()==0);
-  prefs.saved=-1;prefs.uncertain=false;restoreChanges();assert(left()==2);
+  prefs.debt=0;prefs.saved=1;prefs.uncertain=true;restoreChanges();assert(left()==0);
+  delay(180000);assert(left()==2);
+  secondsAtBoot=0;referenceMs=now;
+  prefs.debt=65535;restoreChanges();assert(left()==0 && waitSeconds(2)==360);
+  prefs={};restoreChanges();assert(left()==2);
   now=UINT32_MAX-20;busyOff=25980;
   assert(draw() && left()==2);
   delay(CARE*1000-1);assert(ageSeconds()<CARE && left()==3);

@@ -37,8 +37,10 @@ export async function device(req:Request){
  }
  const power=req.headers.get('X-Power')||'unknown'
  const battery=Number(req.headers.get('X-Battery')??-1),wait=Number(req.headers.get('X-Wait')??0)
+ const widgetWait=Number(req.headers.get('X-Widget-Wait')??0)
  const firmware=req.headers.get('X-Firmware')||'',visible=req.headers.get('X-Visible')||''
  check(/^(unknown|battery|live|usb|low)$/.test(power)&&Number.isInteger(battery)&&battery>=-1&&battery<=100&&Number.isInteger(wait)&&wait>=0&&wait<=3600)
+ check(Number.isInteger(widgetWait)&&widgetWait>=0&&widgetWait<=360)
  if(power==='low')check(battery>=0&&battery<=10)
  check(/^\d{0,13}$/.test(firmware)&&(!visible||/^[a-f0-9]{64}$/.test(visible)))
  const cached=frames.get(user)
@@ -50,10 +52,16 @@ export async function device(req:Request){
  function respond(page:Uint8Array|'hold',layout:Layout|'air'){
   const receipt=layout==='air'?'air':id
   const same=row.ack===receipt&&row.hash===visible
-  // Avoid a widget-only refresh that would block an imminent planned card.
-  const postpone=layout!=='full'&&layout!=='air'&&same&&visible&&row.next>row.time&&row.next-row.time<=250000
-  const hash=page==='hold'||postpone?visible:sha(page)
-  const next=nextCheck(row.time,row.next,power!=='usb'&&power!=='live')
+  // Only a confirmed, still visible card can have a widget-only change.
+  // Keep one slot for mail even when widgets disappear from the layout.
+  const target=page==='hold'?visible:sha(page)
+  const widgets=layout!=='air'&&same&&visible!==''&&target!==visible
+  const imminent=row.next>row.time&&row.next-row.time<=250000
+  const postpone=widgets&&(imminent||widgetWait>0)
+  const hash=postpone?visible:target
+  let wakeAt=row.next
+  if(postpone&&!imminent)wakeAt=Math.min(wakeAt||Infinity,row.time+widgetWait*1000)
+  const next=nextCheck(row.time,wakeAt,power!=='usb'&&power!=='live')
   const headers={
    'X-Hash':hash,'X-Card':id,'X-Proof':frameProof(user,receipt,hash),
    'X-Next':String(layout==='air'?Math.min(airRemaining(user,row.time),next):next),'X-Layout':layout,'X-Gift':row.phase===4?'0':'1',

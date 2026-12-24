@@ -42,7 +42,7 @@ static void info(){
  d["full"]=maskInfos;d["ota"]=config["client"].is<String>()&&config["client"].as<String>().length()>0;
  d["slot"]=esp_ota_get_running_partition()->label;d["pending"]=otaPendingVerify();
  d["owner"]=config["owner"]|"";d["attempts"]=failures;d["age"]=ageSeconds();
- d["changesLeft"]=changesLeft(ageSeconds());d["notice"]=uint8_t(currentNotice());
+ d["changesLeft"]=changesLeft(ageSeconds());d["widgetWait"]=waitSeconds(2);d["notice"]=uint8_t(currentNotice());
  Serial.print("E2L ");serializeJson(d,Serial);Serial.println();
 }
 static bool validConfig(JsonDocument& d){
@@ -145,6 +145,7 @@ static void processSerial(){
 }
 static void restoreAge(){
  restoreChanges();
+ if(recovering&&!sleptAt)secondsAtBoot=0;
  int64_t now=time(nullptr);
  if(sleptAt>0&&now>sleptAt)secondsAtBoot+=uint32_t(min(int64_t(172800),now-sleptAt));
  sleptAt=0;
@@ -248,6 +249,7 @@ static bool requestPage(int& status,bool low,bool& replaced){
  http.addHeader("X-Battery",String(percent));http.addHeader("X-Firmware",String(FW_VERSION));
  if(!low)climate.addHeaders(http);
  http.addHeader("X-Wait",String(waitSeconds()));
+ http.addHeader("X-Widget-Wait",String(waitSeconds(2)));
  if(maskInfos)http.addHeader("X-Full","1");
  status=http.GET();
  if(low){http.end();return status==204;}
@@ -287,7 +289,9 @@ static bool requestPage(int& status,bool low,bool& replaced){
     return ack==200;
    }
    if(!displayImage(image.data,hash,layout))return false;
-   if(confirm(card,hash,proof)!=200)return false;
+   const int ack=confirm(card,hash,proof);
+   if(ack==409)replaced=true;
+   if(ack!=200)return false;
  }else{
    http.end();
    if(hash!=visibleHash())return false;

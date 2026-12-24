@@ -69,8 +69,11 @@ class UsbTest(unittest.TestCase):
         response.read.return_value=data
         for pause in (0,179):
             dev=Mock()
+            if pause:before["widgetWait"]=pause+180
             dev.info.side_effect=[before,dict(before,hash=digest,wait=pause)]
             usb.relay(dev,"noah",once=True)
+            request=open_http.call_args_list[-2].args[0]
+            self.assertEqual(request.get_header('X-widget-wait'),str(pause+180) if pause else None)
             self.assertEqual(json.loads(open_http.call_args.args[0].data)["wait"],pause)
             dev.display.assert_called_once_with(data,"full")
 

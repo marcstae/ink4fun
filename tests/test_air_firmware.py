@@ -45,18 +45,26 @@ bool otaPendingVerify(){return updating;}
 void otaConfirm(){updating=false;}
 void runUpdate(bool){++updates;}
 const char* powerMode(){return "battery";}
+struct PowerCut{};
+int untilCut=-1;
+bool checkpoint(){
+ if(untilCut>0&&!--untilCut)throw PowerCut{};
+ return true;
+}
 struct Preferences {
  std::map<String,uint64_t> n;
  std::map<String,String> s;
  bool isKey(String k){return s.count(k)||n.count(k);}
  unsigned getUChar(String k,unsigned d){return n.count(k)?n[k]:d;}
+ unsigned getUShort(String k,unsigned d){return n.count(k)?n[k]:d;}
  bool getBool(String k,bool d){return n.count(k)?bool(n[k]):d;}
  uint64_t getULong64(String k,uint64_t d){return n.count(k)?n[k]:d;}
  String getString(String k,String d){return s.count(k)?s[k]:d;}
- bool putBool(String k,bool v){n[k]=v;return true;}
- bool putUChar(String k,unsigned v){n[k]=v;return true;}
- bool putULong64(String k,uint64_t v){n[k]=v;return true;}
- bool putString(String k,String v){s[k]=v;return true;}
+ bool putBool(String k,bool v){n[k]=v;return checkpoint();}
+ bool putUChar(String k,unsigned v){n[k]=v;return checkpoint();}
+ bool putUShort(String k,unsigned v){n[k]=v;return checkpoint();}
+ bool putULong64(String k,uint64_t v){n[k]=v;return checkpoint();}
+ bool putString(String k,String v){s[k]=v;return checkpoint();}
 } prefs;
 ''' + part(notice, 'enum class Notice', '// Compose') + part(panel, 'constexpr size_t FRAME', 'static String sha') + r'''
 struct Buf {
@@ -81,11 +89,11 @@ String sha(const uint8_t* data,size_t){return String(64,*data);}
 bool frameOK(const uint8_t* data,const String& hash){return sha(data,FRAME)==hash;}
 bool busyError=false;
 char panel=0;
-bool drawFrame(const uint8_t* data){
- assert(changesLeft(ageSeconds()));
- usedChanges=busyError?BURST:BURST-changesLeft(ageSeconds())+1;
- ms+=25000;secondsAtBoot=0;referenceMs=ms;
- ++draws;panel=*data;return !busyError;
+bool drivePanel(const uint8_t* data){
+ assert(prefs.n["uncertain"]&&prefs.n["restDebt"]==debtAfter(ageSeconds())+REST);
+ checkpoint();
+ ms+=25000;
+ ++draws;panel=*data;checkpoint();return !busyError;
 }
 struct NoticePage {
  uint8_t* pixels;
@@ -93,7 +101,7 @@ struct NoticePage {
  void card(uint8_t*,String){}
  void banner(Notice){*pixels='d';}
 };
-''' + panel[panel.index('// Write the inactive'):] + r'''
+''' + panel[panel.index('static bool drawFrame'):] + r'''
 void goSleep(uint32_t seconds){planned=seconds;secondsAtBoot=ageSeconds();}
 ''' + part(ino, 'static void restoreAge()', 'static uint32_t quietRemaining') + r'''
 void wake(uint32_t seconds){epoch=time(nullptr)+seconds;ms=0;referenceMs=0;restoreAge();}
@@ -126,12 +134,13 @@ bool startRequest(NetworkClientSecure&,HTTPClient&){request.clear();return true;
 struct {void addHeaders(HTTPClient&){}void sent(){}} climate;
 struct {template<class... T>void printf(T...){}} Serial;
 std::vector<String> acks;
-int airAck=200;
+int airAck=200,ordinaryAck=200;
 int confirm(const String& id,const String& hash,const String& proof){
  assert(hash==response.hash&&proof==response.proof);
  acks.push_back(id);
- if(id=="air"&&airAck==409)response={200,"full",other,String(64,'c')};
- return id=="air"?airAck:200;
+ int status=id=="air"?airAck:ordinaryAck;
+ if(status==409){response={200,"full",other,String(64,'c')};ordinaryAck=200;}
+ return status;
 }
 constexpr int LOW=0,HIGH=1;
 int held=-1;
@@ -139,10 +148,10 @@ int digitalRead(int pin){return pin==held?LOW:HIGH;}
 ''' + part(ino, 'static bool canOfferAir(', 'static bool fetchPost(') + part(ino, 'static uint32_t pressedAt', 'static void protect(') + r'''
 bool fetch(bool low=false){int status=0;return poll(status,low);}
 void clean(){
- air={};response={};airAck=200;acks.clear();busyError=false;
+ air={};response={};ordinaryAck=airAck=200;acks.clear();busyError=false;
  prefs={};prefs.s["hash"]=String(64,'a');prefs.s["layout"]="right";
  LittleFS.slots["/a.frame"]='a';panel='a';draws=stores=updates=0;
- userWake=maskInfos=false;usedChanges=0;secondsAtBoot=0;referenceMs=0;ms=100;
+ userWake=maskInfos=recovering=false;restDebt=0;secondsAtBoot=0;referenceMs=0;ms=100;sleptAt=0;
  epoch=1800000000;percent=20;powerSource=0;
 }
 void start(){
@@ -161,7 +170,7 @@ int main(){
   prefs.n["notice"]=uint8_t(warning);assert(!ready());
  }
  prefs.n.clear();prefs.n["uncertain"]=1;assert(!ready());prefs.n.clear();
- usedChanges=1;assert(!ready());ms+=180000;assert(ready());
+ restDebt=REST;assert(!ready());ms+=180000;assert(ready());
  percent=19;assert(!ready());powerSource=1;assert(ready());
  response.status=204;assert(fetch(true)&&!request.count("X-Air"));
  clean();start();response.status=204;
@@ -224,6 +233,57 @@ int main(){
  clean();busyError=true;assert(!fetch()&&acks.empty()&&waitSeconds()==180);
  restoreExpiredAir();assert(draws==1);ms+=180000;busyError=false;restoreExpiredAir();
  assert(draws==2&&panel=='a'&&stores==0);
+
+ // A reset while writing does not forget the charge or consume one on every boot.
+ clean();response={200,"full","welcome",String(64,'b')};
+ restDebt=REST;ms+=60000;busyError=true;
+ assert(!fetch()&&draws==1&&acks.empty()&&prefs.n["restDebt"]==300);
+ busyError=false;secondsAtBoot=CARE;wake(0);
+ assert(waitSeconds()==180&&waitSeconds(2)==180&&visibleHash().empty());
+ assert(fetch()&&draws==1&&nap==180&&request["X-Widget-Wait"]=="180");
+ sleepNow(179);wake(179);assert(waitSeconds()==1&&fetch()&&draws==1);
+ ms+=1000;assert(changesLeft(ageSeconds())==2&&waitSeconds(2)==0);
+ // The reply arrives while the welcome image is being restored.
+ ordinaryAck=409;assert(fetch()&&acks.size()==2&&acks[0]=="welcome"&&acks[1]==other);
+ assert(draws==3&&panel=='c'&&!recovering&&waitSeconds()==120&&waitSeconds(2)==300);
+ sleepNow(120);wake(120);
+ assert(waitSeconds()==0&&waitSeconds(2)==180&&changesLeft(ageSeconds())==1);
+ response.status=204;assert(fetch()&&draws==3&&request["X-Widget-Wait"]=="180");
+ sleepNow(180);wake(180);assert(fetch()&&request["X-Widget-Wait"]=="0");
+ // With the last slot used by the outdated frame, the replacement must wait.
+ clean();restDebt=2*REST;response={200,"full",original,String(64,'b')};ordinaryAck=409;
+ assert(fetch()&&draws==1&&acks.size()==1&&nap==180);
+ ms+=180000;assert(fetch()&&draws==2&&acks.back()==other);
+
+ // Cut power after every NVS write, at the start of BUSY and at its end.
+ // A completed commit is visible. Any earlier cut must wait, even after
+ // multiple boots. Sleeping during that wait must count as rest.
+ int cuts=0;
+ for(int step=1;step<=20;++step){
+  clean();prefs.n["changes"]=1;prefs.n["restDebt"]=REST;restDebt=REST;ms+=60000;
+  response={200,"right",original,String(64,'b')};
+  untilCut=step;
+  try{assert(fetch());untilCut=-1;break;}
+  catch(const PowerCut&){++cuts;}
+  assert(acks.empty());
+  const bool complete=!prefs.n["uncertain"];
+  const auto saved=prefs.n["restDebt"];
+  assert(saved==(step==1?180:300));
+  restDebt=secondsAtBoot=0;recovering=false;wake(0);
+  if(complete){
+   assert(visibleHash()==response.hash&&changesLeft(0)==1&&waitSeconds(2)==120);
+   assert(fetch()&&draws==1&&acks.size()==1);
+  }else{
+   assert(visibleHash().empty()&&waitSeconds()==180);
+   ms+=119000;assert(waitSeconds()==61);
+   wake(0);assert(waitSeconds()==180&&prefs.n["restDebt"]==saved);
+   sleepNow(179);wake(179);assert(waitSeconds()==1&&fetch()&&acks.empty());
+   ms+=1000;assert(!waitSeconds()&&changesLeft(ageSeconds())==(saved==180?3:2));
+   assert(fetch()&&acks.size()==1&&visibleHash()==response.hash);
+   assert(restDebt==saved&&!recovering);
+  }
+ }
+ assert(cuts==10);
 }
 '''
         with TemporaryDirectory() as tmp:

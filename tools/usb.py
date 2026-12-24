@@ -174,6 +174,7 @@ def relay(dev,owner,once=False):
         if s["owner"]!=owner:raise RuntimeError("Zuerst diesem Gerät die richtige Rolle zuweisen")
         if s["networks"]:raise RuntimeError("Beim WLAN-Betrieb keine zweite Bildquelle über USB starten.")
         hdr={**headers,"X-Power":"usb","X-Visible":s["hash"],"X-Battery":str(s["battery"]),"X-Wait":str(s["wait"]),"X-Firmware":s["version"]}
+        if "widgetWait" in s:hdr["X-Widget-Wait"]=str(s["widgetWait"])
         if s.get("full"):hdr["X-Full"]="1"
         try:
             with request.urlopen(request.Request(BASE+"/api/device",headers=hdr),timeout=25) as res:

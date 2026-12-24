@@ -78,7 +78,9 @@ Die geplante Zeit legt fest, ab wann die Karte bereitliegt. Schläft der Rahmen,
 | Linke Taste | Eine Stunde Live-Empfang auf Akku |
 | Rechte Taste | Sofort nachsehen oder einen Lüfttipp schliessen |
 
-Ein Farbwechsel dauerte auf den beiden Testgeräten rund **26 Sekunden**. Drei Wechsel sind direkt nacheinander möglich. Nach jeweils drei Minuten Ruhe wird wieder ein Wechsel frei.
+Ein Farbwechsel dauerte auf den beiden Testgeräten rund **26 Sekunden**. Pro Rahmen sind bis zu drei Wechsel direkt nacheinander möglich. Je drei Minuten Ruhe geben einen Wechsel frei. Auch kürzere Pausen zählen zusammen.
+
+**Post hat Vorrang.** Ist nur noch ein Wechsel frei, warten Änderungen an den Widgets. Eine neue Karte kann diesen Wechsel sofort nutzen. Wird ein Bildwechsel unterbrochen, wartet der Rahmen zur Sicherheit drei Minuten. Der Versuch zählt einmal.
 
 </details>
 

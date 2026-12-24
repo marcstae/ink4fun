@@ -255,11 +255,37 @@ const previewResponse=await send('display-preview',sender,{settings})
 assert.equal(previewResponse.headers.get('Content-Type'),'image/png')
 assert.equal(previewResponse.headers.get('X-Widgets'),'peak')
 assert.equal(previewResponse.headers.get('X-Calendar'),'unavailable')
+const confirmed=(await delivery(sender)).card
+await send('device',sender,confirmed)
+const held={'X-Power':'usb','X-Visible':confirmed.hash,'X-Widget-Wait':'73','X-Full':'1'}
+{
+ for(const seconds of ['-1','1.5','361','NaN'])await send('device',sender,null,{...held,'X-Widget-Wait':seconds},400)
+ const unchanged=await send('device',sender,null,{...held,'X-Full':'0'},204)
+ assert.ok(Number(unchanged.headers.get('X-Next'))>=1800)
+ for(const seconds of [1,73,180,360]){
+  const delayed=await send('device',sender,null,{...held,'X-Widget-Wait':String(seconds)},204)
+  assert.equal(delayed.headers.get('X-Hash'),confirmed.hash)
+  assert.equal(delayed.headers.get('X-Next'),String(seconds))
+  assert.equal((await state(sender)).device.wait,0)
+ }
+ const full=await send('device',sender,null,{...held,'X-Widget-Wait':'0'})
+ assert.equal(full.headers.get('X-Layout'),'full')
+ assert.notEqual(full.headers.get('X-Hash'),confirmed.hash)
+ const old=await send('device',sender,null,{'X-Visible':confirmed.hash,'X-Full':'1'})
+ assert.equal(old.headers.get('X-Hash'),full.headers.get('X-Hash'))
+ const plain={id:confirmed.id,hash:full.headers.get('X-Hash'),proof:full.headers.get('X-Proof'),wait:0}
+ await send('device',sender,plain)
+ const waiting=await send('device',sender,null,{...held,'X-Visible':plain.hash,'X-Full':'0'},204)
+ assert.equal(waiting.headers.get('X-Next'),'73')
+ assert.equal(waiting.headers.get('X-Hash'),plain.hash)
+ await send('device',sender,confirmed)
+ console.log('Widgetreserve, Vollbild, unveränderte Abrufe und ältere Firmware OK')
+}
 if(process.env.CLOCK_TEST==='1'){
  const due=Math.ceil((Date.now()+8000)/60000)*60000
  const timed=await read('publish',recipient,{...future,request:randomUUID(),due})
  // On battery a display sleeps from one to five. On the cable this check works at any hour.
- const before=await send('device',sender,null,{'X-Power':'usb'})
+ const before=await send('device',sender,null,{...held,'X-Widget-Wait':'1'},204)
  assert.equal(before.headers.get('X-Card'),post.id)
  const seconds=Number(before.headers.get('X-Next'))
  assert.ok(seconds>0&&seconds<=69&&Math.abs(seconds*1000+Date.now()-due)<2500)
@@ -267,6 +293,8 @@ if(process.env.CLOCK_TEST==='1'){
  assert.equal((await state(sender)).entries.some(e=>e.id===timed.id),false)
  console.log('Noch privat, nächster Kontakt in',seconds,'Sekunden')
  await delay(Math.max(0,due-Date.now()+100))
+ const priority=await send('device',sender,null,held)
+ assert.equal(priority.headers.get('X-Card'),timed.id)
  const released=await delivery(sender)
  assert.equal(released.card.id,timed.id)
  const entry=async()=>(await state(sender)).entries.find(e=>e.id===timed.id)
@@ -327,6 +355,8 @@ await send('device',recipient,received.card)
 assert.deepEqual(await visible(),[latest.id])
 const newer=await read('publish',sender,{...future,source:'m26',request:randomUUID(),due:0})
 assert.deepEqual(await visible(),[latest.id])
+const instant=await send('device',recipient,null,{'X-Visible':received.card.hash,'X-Widget-Wait':'180'})
+assert.equal(instant.headers.get('X-Card'),newer.id)
 const arrived=await delivery(recipient)
 assert.equal(arrived.card.id,newer.id)
 await send('device',recipient,arrived.card)
