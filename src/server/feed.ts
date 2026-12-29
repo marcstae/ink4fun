@@ -16,7 +16,8 @@ export async function readBytes(res:Response,limit:number){
  return Buffer.concat(chunks)
 }
 export const load=async(url:string,limit?:number)=>(await bytes(url,limit)).toString('utf8')
-export const plain=(text:string,limit=250)=>text.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g,'$1').replace(/<[^>]*>/g,'').replaceAll('&amp;','&').replaceAll('&quot;','"').replaceAll('&#39;',"'").replaceAll('&apos;',"'").replaceAll('&lt;','<').replaceAll('&gt;','>').replace(/\s+/g,' ').trim().slice(0,limit).replace(/[\uD800-\uDBFF]$/,'')
+// Stop at the next "<" as well. Otherwise a page full of open tags blocks the process for minutes.
+export const plain=(text:string,limit=250)=>text.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g,'$1').replace(/<[^<>]*>/g,'').replaceAll('&amp;','&').replaceAll('&quot;','"').replaceAll('&#39;',"'").replaceAll('&apos;',"'").replaceAll('&lt;','<').replaceAll('&gt;','>').replace(/\s+/g,' ').trim().slice(0,limit).replace(/[\uD800-\uDBFF]$/,'')
 
 const cache=new Map<string,{value?:unknown;expiry:number;until:number;inflight?:Promise<void>}>()
 export function clearCalendars(){

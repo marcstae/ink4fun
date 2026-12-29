@@ -19,6 +19,10 @@ test('fuel uses the newest known 95 price and subtracts the round trip exactly o
  assert.ok(compareFuel(1.84,1.79,defaults).net<0)
  assert.throws(()=>averageFrom(rows,'2027-02-22'))
  assert.throws(()=>priceFrom('Bleifrei 98: 1.66 Fr./L'))
+ // Open tags without an end must not block the process.
+ const start=performance.now()
+ assert.equal(priceFrom('<'.repeat(50000)+'> Bleifrei 95: 1.66 Fr./L'),1.66)
+ assert.ok(performance.now()-start<1000)
 })
 test('no stale, future or foreign avalanche report or invalid lift totals',()=>{
  const report={validTime:{startTime:'2026-12-18T07:00Z',endTime:'2026-12-18T16:00Z'},publicationTime:'2026-12-18T05:00Z',

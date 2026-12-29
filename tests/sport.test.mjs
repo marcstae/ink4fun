@@ -14,7 +14,7 @@ import {clearSport,rejected} from '../src/server/feed.ts'
 const dir=mkdtempSync(join(tmpdir(),'ink4fun-sport-'))
 process.env.LOVE_DIR=dir
 after(()=>rmSync(dir,{recursive:true,force:true}))
-writeFileSync(join(dir,'server.json'),JSON.stringify({internal:'0'.repeat(64),calendarKey:'1'.repeat(64)}))
+writeFileSync(join(dir,'server.json'),JSON.stringify({internal:'0'.repeat(64),calendarKey:'1'.repeat(64),users:{[sender]:{password:'2'},[recipient]:{password:'3'}}}))
 const day='2026-12-28',now=Date.parse(day+'T12:00Z')
 const forget=provider=>{for(const part of ['activity','daily'])clearSport(provider+':'+part)}
 const garmin='https://personal.connectapi.garmin.com',coros='https://mcpeu.coros.com'

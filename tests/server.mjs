@@ -14,11 +14,11 @@ import {block,valid} from '../src/lib/panel.ts'
 assert.match(process.env.LOVE_DIR||'',/^\.build\/test-[a-zA-Z0-9-]+$/)
 assert.match(process.env.PB_ORIGIN||'',/^http:\/\/127\.0\.0\.1:824[1-9]$/)
 const access=JSON.parse(readFileSync(process.env.LOVE_DIR+'/access.json'))
-const cookies={}
+const cookies={},browsers={}
 const send=async(path,user,body,extra={},expected=200)=>{
  const headers={origin:appOrigin(),'Content-Type':'application/json',...extra}
  if(path==='device')headers.Authorization??='Bearer '+access[user].device
- else if(cookies[user])headers.Cookie=cookies[user]
+ else if(cookies[user])headers.Cookie??=cookies[user]
  const req=new Request(appOrigin()+'/api/'+path,{headers,method:body?'POST':'GET',body:body&&JSON.stringify(body)})
  const res=await handle(req,path.split('?')[0].split('/'))
  if(res.status!==expected)throw new Error(path+' expected '+expected+', got '+res.status+' '+(res.headers.get('Content-Type')?.includes('json')?JSON.stringify(await res.json()).slice(0,170):''))
@@ -38,11 +38,22 @@ await send('state',sender,null,{},401)
 await send('image/m25?format=sticker',sender,null,{},401)
 await send('cutout',sender,{sticker:'bad'},{},401)
 await send('login',sender,{}, {origin:'https://different.invalid'},403)
+{
+ // PocketBase brings its own user collection. Nobody may register there.
+ const res=await fetch(process.env.PB_ORIGIN+'/api/collections/users/records',{method:'POST',headers:{'Content-Type':'application/json'},
+  body:JSON.stringify({email:'x@example.org',password:'test-only-1',passwordConfirm:'test-only-1'})})
+ assert.equal(res.status,403)
+ // More strangers than places in the queue: each is refused, none takes a place.
+ const Cookie='e2l='+'a'.repeat(64)
+ await Promise.all(Array.from({length:60},()=>send('image/m7',sender,null,{Cookie},401)))
+ for(const path of ['delete','reschedule'])await send(path,sender,{},{Cookie},401)
+}
 for(const user of [sender,recipient]){
  const res=await send('login',user,{user,password:access[user].password})
  const cookie=res.headers.get('set-cookie')
  assert.match(cookie,/HttpOnly/)
  cookies[user]=cookie.split(';')[0]
+ browsers[user]=res.headers.getSetCookie()[1].split(';')[0]
  const me=await state(user)
  assert.equal(me.me,user);assert.equal(me.phase,0,'Bitte eine frische Testdatenbank verwenden.')
 }
@@ -572,6 +583,23 @@ console.log('Die erste Karte und ihre Antwort kommen auch bei schneller Folgepos
  assert.ok(lines.every(l=>l.length===5&&/^[A-Z_]+$/.test(l[4])))
  console.log('Hängender Upload, Kompression und Fehlerprotokoll OK')
 }
+{
+ // A new password ends every session, including one from a release that stored no key.
+ const token='b'.repeat(64),account=config().users[sender],{password}=account
+ const old=await fetch(process.env.PB_ORIGIN+'/api/eink/internal',{method:'POST',headers:{'Content-Type':'application/json','X-Love-Internal':config().internal},
+  body:JSON.stringify({action:'login',user:sender,session:sha(token)})})
+ assert.equal(old.status,200)
+ const legacy={Cookie:'e2l='+token}
+ await send('state',sender,null,legacy)
+ account.password='0'.repeat(64)
+ try{
+  await send('state',sender,null,{},401)
+  await send('state',sender,null,legacy,401)
+  await send('state',recipient)
+ }finally{account.password=password}
+ await send('state',sender)
+ await send('logout',sender,{},legacy)
+}
 await send('logout',sender,{})
 await send('state',sender,null,{},401)
 console.log('Individuelle Einstellungen, Vorschau, Abmeldung und Sitzungswiderruf OK')
@@ -589,6 +617,9 @@ console.log('Individuelle Einstellungen, Vorschau, Abmeldung und Sitzungswiderru
   const limited=await send('login',sender,valid,{},429)
   assert.equal(limited.headers.get('retry-after'),'60')
   assert.equal(limited.headers.get('cache-control'),'no-store')
+  // Strangers can use up these attempts. A browser that signed in before has its own.
+  await send('login',sender,valid,{Cookie:browsers[sender]})
+  await send('login',sender,valid,{Cookie:browsers[recipient]},429)
   await send('login',recipient,{user:recipient,password:access[recipient].password})
   await send('device',sender,null,{'X-Power':'low','X-Battery':'7'},204)
   now+=59001

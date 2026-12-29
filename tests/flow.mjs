@@ -19,6 +19,8 @@ async function entryNonce(){
  return nonce
 }
 assert.notEqual(await entryNonce(),await entryNonce())
+// The unused image optimizer of Next.js must not resize pictures for strangers.
+assert.equal((await fetch(origin+'/_next/image?url=%2Fotter.webp&w=640&q=75')).status,404)
 const safari=await launch('webkit')
 const chrome=await launch()
 const a=await signIn(safari,recipient)

@@ -2,7 +2,7 @@ import {swissTime,validDay,type Settings} from '../lib/model.ts'
 import {cached,load} from './feed.ts'
 import {check} from './security.ts'
 
-const toText=(html:string)=>html.replace(/<[^>]*>|&nbsp;|&#160;/gi,' ').replace(/\s+/g,' ')
+const toText=(html:string)=>html.replace(/<[^<>]*>|&nbsp;|&#160;/gi,' ').replace(/\s+/g,' ')
 export function priceFrom(html:string){
  const match=toText(html).match(/\bBleifrei\s*95\s*:\s*(\d[.,]\d{2,3})\s*Fr\.?\s*\/\s*L\b/i)
  const price=Number(match?.[1].replace(',','.'))

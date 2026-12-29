@@ -13,12 +13,15 @@ function handle(app,q,now){
  if(command==='login'){
    app.db().newQuery('DELETE FROM love_sessions WHERE expires<={:now}').bind({now}).execute()
    const row=create('love_sessions')
-   row.set('person',q.user);row.set('digest',q.session);row.set('expires',now+60*86400000)
+   row.set('person',q.user);row.set('digest',q.session);row.set('key',q.keys?q.keys[q.user]:'');row.set('expires',now+60*86400000)
    app.save(row);return ok()
  }
  const unit=command==='device'||command==='ack'||command==='refreshSport'
  const login=unit?null:session()
- if(!unit&&!login)return fail(401,'Bitte erneut anmelden.')
+ // The web service names the current credential of each person. Adopt sessions from before this field once.
+ const key=login&&q.keys?q.keys[login.getString('person')]:''
+ if(key&&!login.getString('key')){login.set('key',key);app.save(login)}
+ if(!unit&&(!login||key&&login.getString('key')!==key))return fail(401,'Bitte erneut anmelden.')
  if(command==='logout'){app.delete(login);return ok()}
  const me=unit?q.user:login.getString('person')
  if(me!==sender&&me!==recipient)return fail(403,'Kein Zugang.')

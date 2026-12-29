@@ -1,8 +1,8 @@
 import {readFile} from 'node:fs/promises'
 import sharp from 'sharp'
-import {appOrigin,authenticate,check,config,createSession,json,lockCalendar,Problem,rpc,settingsOf,sha,storedSettings,verifyOrigin} from './security.ts'
+import {appOrigin,authenticate,browserProof,check,config,createSession,json,lockCalendar,Problem,rpc,settingsOf,sha,storedSettings,verifyOrigin} from './security.ts'
 import {finishLogin,loginRedirect} from './pocketid.ts'
-import {type Account,type Device,type Widget,defaults,widgets,widgetLimit,isBuiltIn,categoryKey,fallbackCategory,liveContact,sportFor} from '../lib/model.ts'
+import {type Account,type Device,type Person,type Widget,defaults,widgets,widgetLimit,isBuiltIn,categoryKey,fallbackCategory,liveContact,sportFor} from '../lib/model.ts'
 import {setSport} from './sport.ts'
 import {corosAuth} from './coros.ts'
 import {rejected} from './feed.ts'
@@ -27,11 +27,13 @@ const cardId=/^[a-z0-9]{15}$/
 type Receiver=Pick<Device,'seen'|'power'|'ack'>
 const secure=()=>appOrigin().startsWith('https://')
 const cookieName=()=>secure()?'__Host-e2l':'e2l'
-function cookie(value:string){
- return cookieName()+'='+value+'; Path=/; HttpOnly; SameSite=Lax; Max-Age='+(value?60*86400:0)+(secure()?'; Secure':'')
+const browserCookie=()=>cookieName()+'-browser'
+function cookie(value:string,name=cookieName(),days=60){
+ return name+'='+value+'; Path=/; HttpOnly; SameSite=Lax; Max-Age='+(value?days*86400:0)+(secure()?'; Secure':'')
 }
+const readCookie=(req:Request,name:string)=>req.headers.get('cookie')?.split(/;\s*/).find(v=>v.startsWith(name+'='))?.split('=')[1]||''
 function sessionId(req:Request){
- const token=req.headers.get('cookie')?.split(/;\s*/).find(v=>v.startsWith(cookieName()+'='))?.split('=')[1]||''
+ const token=readCookie(req,cookieName())
  if(!/^[a-f0-9]{64}$/.test(token))throw new Problem(401,'Bitte anmelden.')
  return sha(token)
 }
@@ -41,7 +43,6 @@ async function image(req:Request,session:string,id:string){
  check(['original','preview','thumb','pack','sticker'].includes(format))
  let pack
  if(isBuiltIn(id)){
-  await rpc('identity',{session})
   const file=assetPath(id)
   if(format==='sticker'||format==='original'){
    const source=await readFile(file)
@@ -88,8 +89,8 @@ async function route(req:Request,parts:string[]){
  if(post)verifyOrigin(req)
  if(action==='login'&&post){
   const {user,password}=await json(req,1024)
-  const token=await authenticate(user,password)
-  return Response.json({ok:true},{headers:{'Set-Cookie':cookie(token)}})
+  const token=await authenticate(user,password,readCookie(req,browserCookie()))
+  return Response.json({ok:true},{headers:[['Set-Cookie',cookie(token)],['Set-Cookie',cookie(browserProof(user as Person),browserCookie(),400)]]})
  }
  const session=sessionId(req)
  if(!post&&(action==='coros-connect'||action==='coros-callback')){
@@ -137,7 +138,11 @@ async function route(req:Request,parts:string[]){
    const info=(photo?:typeof apod)=>photo&&{link:photo.link,title:photo.title+' · '+photo.credit}
    return Response.json({news,peak,trip,air:info(air),apod:info(apod),votes})
   }
-  if(action==='image')return processPreview(req.signal,()=>image(req,session,id))
+  if(action==='image'){
+   // Only signed-in people may take a place in the queue.
+   await rpc('identity',{session})
+   return processPreview(req.signal,()=>image(req,session,id))
+  }
  }else{
   if(action==='sport'){
    const {me}=await rpc<Pick<Account,'me'>>('identity',{session})
@@ -230,6 +235,7 @@ async function route(req:Request,parts:string[]){
    })
   }
   if(action==='delete'||action==='reschedule'){
+   await rpc('identity',{session})
    const q=await json(req,action==='delete'?1024:570000)
    check(typeof q.id==='string'&&cardId.test(q.id)&&typeof q.future==='boolean')
    check(!includedUploads.has(q.id),'Dieser Sticker gehört zum Standardkatalog.')

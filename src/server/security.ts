@@ -30,6 +30,12 @@ export const frameProof=(me:Person,id:string,hash:string)=>createHmac('sha256',c
 export function assertProof(me:Person,id:string,hash:string,proof:string){
  if(!equal(proof,frameProof(me,id,hash)))throw new Problem(403,'Unbekannte Bildquittung.')
 }
+// A session ends as soon as the password or the Pocket ID account behind it changes.
+function sessionKeys(){
+ const {users,pocketId}=config()
+ return Object.fromEntries([sender,recipient].map(who=>[who,sha(pocketId?'pocket-id/'+pocketId.issuer+'/'+pocketId.subjects?.[who]:users[who].password)]))
+}
+export const browserProof=(user:Person)=>createHmac('sha256',config().proofKey).update(['browser',user,config().users[user].password].join('/')).digest('hex')
 export function deviceUser(req:Request):Person{
  const token=req.headers.get('authorization')?.match(/^Bearer ([0-9a-f]{64})$/)?.[1]
  if(token){
@@ -50,7 +56,7 @@ export async function rpc<T=unknown>(action:string,body:Record<string,unknown>):
  const res=await fetch((process.env.PB_ORIGIN||'http://127.0.0.1:8240')+'/api/eink/internal',{
   method:'POST',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(12000),
   headers:{'Content-Type':'application/json','X-Love-Internal':config().internal},
-  body:JSON.stringify({...body,action})
+  body:JSON.stringify({...body,keys:body.session?sessionKeys():undefined,action})
  })
  const data=await res.json()
  if(!res.ok)throw new Problem(res.status,data.error||'Der Speicher ist gerade nicht erreichbar.')
@@ -58,31 +64,32 @@ export async function rpc<T=unknown>(action:string,body:Record<string,unknown>):
 }
 // Both hostnames serve the same two accounts. Reserve capacity for the other person
 // and admit at most one password calculation per account, regardless of client IP.
-type Attempt={user:Person;at:number;result:'pending'|'failed'|'ok'}
+// A browser that signed in before has its own budget, so that strangers cannot lock it out.
+type Attempt={user:Person;known:boolean;at:number;result:'pending'|'failed'|'ok'}
 let attempts:Attempt[]=[]
-function startAttempt(user:Person){
+function startAttempt(user:Person,known:boolean){
  const now=Date.now()
  attempts=attempts.filter(a=>a.result==='pending'||a.at>now-60000)
- const mine=attempts.filter(a=>a.user===user)
+ const pool=attempts.filter(a=>a.known===known),mine=pool.filter(a=>a.user===user)
  if(mine.some(a=>a.result==='pending'))throw new Problem(429,'Die Anmeldung läuft bereits.',1)
  const failed=mine.filter(a=>a.result==='failed')
  // Five failures per account. Keep the previous total CPU budget of twelve
  // derivations per minute, with up to ten (including successes) for one person.
  const reset=(list:Attempt[],limit:number)=>list.length>=limit?list[0].at+60000:0
- const blockedUntil=Math.max(reset(failed,5),reset(mine,10),reset(attempts,12))
+ const blockedUntil=Math.max(reset(failed,5),reset(mine,10),reset(pool,12))
  if(blockedUntil>now){
   const seconds=Math.ceil((blockedUntil-now)/1000)
   throw new Problem(429,'Bitte in '+seconds+' '+(seconds===1?'Sekunde':'Sekunden')+' erneut anmelden.',seconds)
  }
- const attempt:Attempt={user,at:now,result:'pending'}
+ const attempt:Attempt={user,known,at:now,result:'pending'}
  attempts.push(attempt)
  return attempt
 }
-export async function authenticate(user:unknown,password:unknown){
+export async function authenticate(user:unknown,password:unknown,proof=''){
  if(config().pocketId)throw new Problem(403,'Bitte mit Pocket ID anmelden.')
  check(isPerson(user)&&typeof password==='string'&&password.length<=256)
  const credentials=config().users[user]
- const attempt=startAttempt(user)
+ const attempt=startAttempt(user,equal(proof,browserProof(user)))
  try{
   const hash=await new Promise<Buffer>((resolve,reject)=>scrypt(password,credentials.salt,32,{N:65536,maxmem:96<<20},(err,key)=>err?reject(err):resolve(key)))
   attempt.result=equal(credentials.password,hash.toString('hex'))?'ok':'failed'

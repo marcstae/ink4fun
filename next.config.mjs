@@ -3,6 +3,8 @@ import {contentPolicy} from './src/server/csp.mjs'
 
 export default {
  output: 'standalone', poweredByHeader: false, devIndicators: false,
+ // The app never uses next/image. Without this, /_next/image resizes pictures for anyone.
+ images:{unoptimized:true},
  outputFileTracingExcludes:{'/api/*':['./output/'+(profile.library==='starter'?'bibliothek':'starter')+'/**','./node_modules/onnxruntime-node/bin/napi-v6/!('+process.platform+')/**/*',
    './node_modules/onnxruntime-node/bin/napi-v6/'+process.platform+'/!('+process.arch+')/**/*']},
  outputFileTracingIncludes:{'/api/*':['./src/server/agenda.mjs','./node_modules/ical.js/package.json','./node_modules/ical.js/dist/ical.js',

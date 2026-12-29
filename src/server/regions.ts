@@ -79,7 +79,7 @@ export async function resorts(term:unknown):Promise<Resort[]>{
  return list.filter(r=>match(r.resort)||r.resort.toLowerCase().includes(q)).slice(0,12)
 }
 export function skiFrom(html:string,day:string){
- const clean=html.replace(/<[^>]*>|&nbsp;/gi,' ').replace(/\s+/g,' ')
+ const clean=html.replace(/<[^<>]*>|&nbsp;/gi,' ').replace(/\s+/g,' ')
  const stamp=clean.match(/Letzte Aktualisierung:\s*(\d\d)\.(\d\d)\.(\d{4}), ((?:[01]\d|2[0-3]):[0-5]\d)\b/)
  const lifts=clean.match(/Anlagen \(heute offen\s*\/\s*total\) (\d+)\s*\/\s*(\d+)\b/)
  const runs=clean.match(/Pisten \(heute offen\s*\/\s*total\) (\d+(?:[.,]\d+)?)\s*\/\s*(\d+(?:[.,]\d+)?) km/)

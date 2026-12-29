@@ -256,7 +256,7 @@ Der letzte Aufruf prüft die Web-App auf der Standardadresse des Hosts. Eine Ant
 
 ## Selbst ausprobieren
 
-Für die lokale Demo reichen **Node.js ab 24** und **[PocketBase 0.43.1](https://github.com/pocketbase/pocketbase/releases/tag/v0.43.1)**. Die ausführbare Datei muss als `pocketbase` im Suchpfad liegen oder über `POCKETBASE_BIN` mit absolutem Pfad erreichbar sein.
+Für die lokale Demo reichen **Node.js ab 24** und **[PocketBase 0.43.1](https://ganigeorgiev.com/pocketbase/pocketbase/releases)**. Die ausführbare Datei muss als `pocketbase` im Suchpfad liegen oder über `POCKETBASE_BIN` mit absolutem Pfad erreichbar sein.
 
 ```sh
 ONNXRUNTIME_NODE_INSTALL=skip npm ci
