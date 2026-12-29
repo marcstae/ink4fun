@@ -1,3 +1,4 @@
+import {setTimeout as delay} from 'node:timers/promises'
 import {cached,load,plain} from './feed.ts'
 export {clearCalendars} from './feed.ts'
 import {sportFor,swissTime,validDay,widgetLimit,type Place,type Settings,type SnowStation,type Station} from '../lib/model.ts'
@@ -212,7 +213,8 @@ export async function sources(s:Settings,encrypted:string,now:number,preview=fal
  if(s.news)add('news','srf',20,720,()=>newsFor(now))
  if(room?.sport){
   const {me,sport}=room,provider=sportFor(me)
-  if(s[provider])add(provider,day+':'+sha(sport)+':'+s.sportMode,15,15,()=>sportData(me,sport,s.sportMode,day))
+  // A renewed login adds requests. A display gives up after twelve seconds, and the next one finds the answer in the cache.
+  if(s[provider])jobs.push(Promise.race([sportData(me,sport,s.sportMode,now),delay(9000,undefined,{ref:false})]).then(v=>{fields[provider]=v}))
  }
  if(s.peak)fields.peak=peakFor(day,s)
  if(s.departures&&s.stationId)add('departures',s.stationId,10,30,()=>boardAt(s.stationId,now))

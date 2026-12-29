@@ -5,6 +5,7 @@ import {finishLogin,loginRedirect} from './pocketid.ts'
 import {type Account,type Device,type Widget,defaults,widgets,widgetLimit,isBuiltIn,categoryKey,fallbackCategory,liveContact,sportFor} from '../lib/model.ts'
 import {setSport} from './sport.ts'
 import {corosAuth} from './coros.ts'
+import {rejected} from './feed.ts'
 import {block,packSize,valid} from '../lib/panel.ts'
 import {assetPack,assetPath,decodePack,imagePack,includedUploads,preview} from './render.ts'
 import {build} from './build.ts'
@@ -102,6 +103,7 @@ async function route(req:Request,parts:string[]){
    const settings=storedSettings(me.settings)
    if(action==='state'){
     me.entries=me.entries.filter(e=>e.kind!=='motif'||!includedUploads.has(e.id))
+    if(rejected.has(sportFor(me.me)))me.sportSet=false
     const d=me.device
     d.runtimeHours=runtimeHours(JSON.parse(batteryLog||'[]'),d.battery,me.time)
     const expected=(r:Receiver)=>r.seen+(r.power==='usb'||liveContact(r,me.time)?10:r.ack==='air'?airSeconds:nextCheck(r.seen,0))*1000
@@ -165,8 +167,10 @@ async function route(req:Request,parts:string[]){
     const stored=storedSettings((await rpc<Account>('state',{session})).settings)
     const hiddenPins=stored.pinned.filter(k=>!order.includes(k))
     check(sent?.pinned===undefined||Array.isArray(sent.pinned))
-    const pinned=sent?.pinned?[...sent.pinned,...hiddenPins]:stored.pinned
-    if(Array.isArray(q.previousPins))q.previousPins=[...q.previousPins,...hiddenPins]
+    // That page cannot see that all places are taken. Its own choice wins over a hidden pin.
+    const withHidden=(pins:unknown[])=>[...pins,...hiddenPins].slice(0,Math.max(widgetLimit,pins.length))
+    const pinned=sent?.pinned?withHidden(sent.pinned):stored.pinned
+    if(Array.isArray(q.previousPins))q.previousPins=withHidden(q.previousPins)
     let i=0
     q.settings={...stored,...sent,pinned,order:stored.order.map(k=>order.includes(k)?order[i++]:k)}
     check(i===order.length)

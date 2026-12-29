@@ -6,6 +6,7 @@ const indices={black:0,white:1,yellow:2,red:3,blue:5,green:6}
 const color=aitjcizeSpectra6Palette.map(p=>({...p,color:targets[p.name as keyof typeof targets]}))
 const mono=aitjcizeSpectra6Palette.slice(0,2)
 const palette=new Map([...color,...mono].map(p=>[parseInt(p.color.slice(1),16),indices[p.name as keyof typeof indices]]))
+const near=[...Object.values(targets),...ink].map(hex=>[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)))
 const exact=new Map(ink.map((hex,id)=>[parseInt(hex.slice(1),16),codes[id]+1]))
 // Flat skies can lock the Fan kernel into stripes. Only perturb uniform runs covering at least a quarter row.
 function softenBands(data:Uint8ClampedArray,width:number,fixed:Uint8Array){
@@ -15,6 +16,8 @@ function softenBands(data:Uint8ClampedArray,width:number,fixed:Uint8Array){
   end=start+1
   while(end%width&&colorNumber(data,end*4)===rgb)end++
   if(fixed[start]||end-start<width/4)continue
+  // Noise would scatter dots over an area that is practically one ink.
+  if(near.some(c=>c.every((v,k)=>Math.abs(v-data[i+k])<=8)))continue
   const amount=Math.min(12,data[i],data[i+1],data[i+2],255-Math.max(data[i],data[i+1],data[i+2]))
   for(let j=i;j<end*4;j+=4){
    seed=(Math.imul(seed,1664525)+1013904223)>>>0

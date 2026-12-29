@@ -71,9 +71,10 @@ for(const user of [sender,recipient]){
  assert.equal((await state(recipient)).sportSet,false)
  const settings={...defaults,garmin:true,sportMode:'both',pinned:['garmin'],order:['garmin',...defaults.order.filter(k=>k!=='garmin')]}
  const original=globalThis.fetch,key='test-garmin-secret'
+ let refused=false
  globalThis.fetch=async (url,opts)=>{
   if(!String(url).startsWith('https://personal.connectapi.garmin.com/'))return original(url,opts)
-  if(url.endsWith('/token'))return new Response('mock.access.token')
+  if(url.endsWith('/token'))return refused?new Response('',{status:401}):new Response('mock.access.token')
   if(url.includes('/activities?'))return new Response('',{status:503})
   return Response.json({calendarDate:swissTime(Date.now()).slice(0,10),totalSteps:1234})
  }
@@ -86,6 +87,13 @@ for(const user of [sender,recipient]){
   assert.equal(image.headers.get('X-Widgets'),'garmin')
   const {width,height}=await sharp(Buffer.from(await image.arrayBuffer())).metadata()
   assert.deepEqual([width,height],[800,480])
+  assert.equal((await state(sender)).sportSet,true)
+  refused=true
+  await send('sport',sender,{key:'test-other-secret'},{},400)
+  assert.equal((await state(sender)).sportSet,false)
+  refused=false
+  await send('sport',sender,{key})
+  assert.equal((await state(sender)).sportSet,true)
   await send('sport',sender,{key:''})
   assert.equal((await send('display-preview',sender,{settings:draft})).headers.get('X-Widgets'),'')
  }finally{globalThis.fetch=original}
@@ -96,6 +104,18 @@ for(const user of [sender,recipient]){
  await send('settings',sender,{settings:{...old,pinned:null}},{},400)
  await send('settings',sender,{settings:{...old,weather:true},previousPins:old.pinned})
  assert.deepEqual((await state(sender)).settings,{...settings,weather:true})
+ {
+  // Four visible pins fill every place. The older page neither knows nor sees the fifth one.
+  const four=['weather','agenda','news','peak'],chosen={...old,...Object.fromEntries(four.map(k=>[k,true]))}
+  await send('settings',sender,{settings:{...chosen,pinned:[...four,'trip'],trip:true},previousPins:[]},{},400)
+  await send('settings',sender,{settings:{...chosen,pinned:four},previousPins:four},{},409)
+  await send('settings',sender,{settings:{...chosen,pinned:four.slice(1)},previousPins:[]})
+  assert.deepEqual((await state(sender)).settings.pinned,[...four.slice(1),'garmin'])
+  await send('settings',sender,{settings:{...chosen,pinned:four},previousPins:four.slice(1)})
+  const merged=(await state(sender)).settings
+  assert.ok(merged.garmin&&merged.weather)
+  assert.deepEqual(merged.pinned,four)
+ }
  await send('settings',sender,{settings:defaults})
  console.log('Sportkonto, Verschlüsselung, getrennte Freigaben und ältere Widget-Auswahl OK')
 }

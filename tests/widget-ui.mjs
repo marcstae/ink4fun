@@ -91,7 +91,9 @@ try{
  await click('Garmin verbinden')
  await page.getByRole('alert').filter({hasText:'Garmin-Schlüssel prüfen'}).waitFor()
  assert.equal(await page.locator('.device-page [role=alert]').count(),1)
- assert.equal(await key.inputValue(),'')
+ // Garmin shows the key only once, so a failed attempt must not lose it.
+ assert.equal(await key.inputValue(),'bad')
+ assert.ok(await page.locator('#widget-garmin .category-field svg').isVisible())
  await snap(page,engine+'-garmin')
  await check('Garmin').uncheck()
  await check('Garmin').check()
@@ -296,6 +298,24 @@ try{
  const coros=partner.locator('#widget-coros')
  assert.equal(await coros.getByRole('link',{name:'COROS verbinden'}).getAttribute('href'),'/api/coros-connect')
  assert.equal(await coros.locator('select option').count(),4)
+ assert.equal(await coros.getByRole('link',{name:'COROS verbinden'}).getAttribute('target'),'_blank')
+ {
+  // Removing and connecting again between two polls leaves the account unchanged from the point of view of the app.
+  const linked={...await state(partner),sportSet:true}
+  await partner.route('**/api/state',route=>route.fulfill({json:linked}))
+  await partner.route('**/api/sport',route=>route.fulfill({json:{sportSet:false}}))
+  const poll=()=>partner.evaluate(()=>window.dispatchEvent(new Event('online')))
+  await poll()
+  await coros.getByText('Verbunden',{exact:true}).waitFor()
+  await button(coros,'Zugang jetzt entfernen').click()
+  await coros.locator('.widget-detail').waitFor({state:'detached'})
+  await partner.getByRole('checkbox',{name:'COROS',exact:true}).check()
+  await poll()
+  await coros.getByText('Verbunden',{exact:true}).waitFor()
+  await partner.unroute('**/api/state');await partner.unroute('**/api/sport')
+  await poll()
+  await coros.getByRole('link',{name:'COROS verbinden'}).waitFor()
+ }
  await coros.locator('select').selectOption('both')
  assert.equal(await coros.locator('select').inputValue(),'both')
  await snap(partner,engine+'-coros')

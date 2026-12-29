@@ -123,6 +123,14 @@ test('a flat blue sky has no regular two-pixel stripes and does not flicker betw
  assert.deepEqual(await dither(160,90,data),frame)
  assert.ok(frame.filter((pair,i)=>pair===frame[i-1]).length<frame.length*.75)
 })
+test('flat areas that are practically one ink stay free of stray dots',async()=>{
+ for(const hex of ['121212','f8f8f8','c03932','284fb6']){
+  const data=new Uint8ClampedArray(160*90*4)
+  for(let i=0;i<data.length;i+=4)data.set([...Buffer.from(hex,'hex'),255],i)
+  const frame=await dither(160,90,data)
+  assert.ok(frame.every(pair=>pair===frame[0]&&pair>>4===(pair&15)),hex)
+ }
+})
 test('EPD Optimize preserves white margins, greeting and all template paths',async()=>{
  const white=await dither(80,48,new Uint8ClampedArray(80*48*4).fill(254))
  assert.ok(white.every(b=>b===0x11))

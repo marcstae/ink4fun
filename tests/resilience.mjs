@@ -5,6 +5,7 @@ import {once} from 'node:events'
 import {readFileSync} from 'node:fs'
 import {setTimeout as delay} from 'node:timers/promises'
 import {sender,recipient} from '../src/lib/model.ts'
+import {assetPath} from '../src/server/render.ts'
 import {access,button,eventually,launch,line,origin,signIn,state} from './web-client.mjs'
 
 const engine=process.env.ENGINE||'chromium'
@@ -151,6 +152,25 @@ try{
  }
  assert.deepEqual(await page.evaluate(async()=>(await indexedDB.databases()).map(d=>d.name)),['ink4fun'])
  console.log(engine,'· Entwurf nach fehlgeschlagener und verlorener Datenbankverbindung OK')
+
+ // Only text on a photo uses Lora 600. If that file arrives last, the restored draft still has to pick it up.
+ const letters=await signIn(browser,sender,390,844,{serviceWorkers:'block'}),box=letters.locator('dialog[open]')
+ await letters.locator('.paper').waitFor()
+ await letters.locator('input[type=file]').setInputFiles(assetPath('m23'))
+ await button(letters,'Bild anpassen').waitFor()
+ await button(letters,'Text').click()
+ await box.getByLabel('Kartentext').fill('Chunsch mit?')
+ await button(box,'Buch').click();await button(box,'Fertig').click()
+ const lettering=()=>letters.locator('.paper canvas').last().evaluate(canvas=>canvas.toDataURL())
+ await eventually(()=>button(letters,'Senden').isEnabled())
+ const written=await lettering()
+ await letters.route('**/api/state',async route=>{await delay(1000);await route.continue()})
+ await letters.route('**/lora-latin-600-normal*',async route=>{await delay(3000);await route.continue()})
+ await letters.reload();await button(letters,'Bild anpassen').waitFor()
+ assert.notEqual(await lettering(),written)
+ await eventually(async()=>await lettering()===written)
+ assert.deepEqual(letters.errors,[]);await letters.close()
+ console.log(engine,'· Fotoentwurf mit spät geladener Schrift OK')
 
  // Without local storage a drawing exists only on this page. The banner must not offer to throw it away.
  const memory=await signIn(browser,sender,390,844,{serviceWorkers:'block'})

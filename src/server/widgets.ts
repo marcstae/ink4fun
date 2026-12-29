@@ -62,7 +62,7 @@ function agenda(items:Slot[]|undefined,w:number,h:number,now:number){
  const span=Math.floor((w+24)/columns)-24
  // Each tile uses one treatment for all times and one font for all titles.
  const sample=items.slice(0,columns*Math.ceil(h/(leading.body+5)))
- const modes=columns===1?['header','stack','inline']:items.length<=columns?['stack']:['inline','stack']
+ const modes=w>500&&items.length<=columns?['stack']:columns===1?['header','inline','stack']:['inline','stack']
  const compose=(face:Face,mode:string)=>{
   let svg='',index=0,bottom=0,complete=0
   const together=mode==='header',compact=together&&h<100
@@ -104,7 +104,7 @@ function agenda(items:Slot[]|undefined,w:number,h:number,now:number){
   }
   return {svg,count:index,complete,bottom}
  }
- const faces:Face[]=w<200?['lead','reading','strong','body']:['reading','body']
+ const faces:Face[]=w<200?['lead','reading','strong','body']:['reading','body','label']
  let result=compose(faces[0],modes[0])
  for(const face of faces)for(const mode of modes){
   if(result.complete===items.length||face===faces[0]&&mode===modes[0])continue

@@ -22,7 +22,10 @@ const cache=new Map<string,{value?:unknown;expiry:number;until:number;inflight?:
 export function clearCalendars(){
  for(const key of cache.keys())if(key.startsWith('agenda:'))cache.delete(key)
 }
+// Providers that refuse the stored access. The app then asks for a new connection.
+export const rejected=new Set<string>()
 export function clearSport(provider:string){
+ rejected.delete(provider)
  for(const key of cache.keys())if(key.startsWith(provider+':'))cache.delete(key)
 }
 export async function cached<T>(key:string,now:number,minutes:number,keep:number,fn:()=>Promise<T>,wait:boolean|'refresh'|'background'=true):Promise<T|undefined>{

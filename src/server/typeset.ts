@@ -104,7 +104,7 @@ export function wrap(text:string,w:number,f:Face){
   const words=rows[i-1].split(' ')
   while(words.length>1){
    const next=words.pop()+' '+rows[i],before=words.join(' ')
-   if(width(next,f)>w||width(next,f)>=width(rows[i-1],f)||before.endsWith(' ·')||next.startsWith('· '))break
+   if(width(next,f)>w||width(next,f)>=width(rows[i-1],f)||next.startsWith('· '))break
    rows[i-1]=before
    rows[i]=next
   }

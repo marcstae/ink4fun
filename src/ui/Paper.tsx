@@ -1,6 +1,6 @@
 import {useEffect,useLayoutEffect,useRef,useState,type PointerEvent as ReactPointerEvent} from 'react'
 import {Focus,Hand,Maximize2,Minus,Plus} from 'lucide-react'
-import {background,clamp,context,drawLines,drawText,fitPose,fitView,framePose,heartView,noteHeight,positionNote,sizeOf,stroke,surface,type Sticker,type Note,type Point,type Pose,type Sheet,type Stroke,type Tool,type View} from '../lib/drawing.ts'
+import {background,clamp,context,drawLines,drawText,fitPose,fitView,framePose,heartView,loadFonts,noteHeight,positionNote,sizeOf,stroke,surface,type Sticker,type Note,type Point,type Pose,type Sheet,type Stroke,type Tool,type View} from '../lib/drawing.ts'
 import {drawStickers,positionSticker,replaceSticker} from '../lib/stickers.ts'
 import {IconButton} from './common.tsx'
 
@@ -49,7 +49,9 @@ export default function Paper({sheet,image,size,color,tool,first,guide,pencil,se
   const measure=()=>setDims({width:node.clientWidth,height:node.clientHeight})
   const obs=new ResizeObserver(measure)
   obs.observe(node);measure()
-  document.fonts.ready.then(()=>setFontReady(true))
+  // A saved draft can need a cut that nothing else on the page has requested yet.
+  const ready=()=>setFontReady(true)
+  void loadFonts().then(ready,ready)
   return ()=>{obs.disconnect();cancelAnimationFrame(pending.current)}
  },[])
  useLayoutEffect(()=>{background(base.current!,image,sheet.base?.pose)},[sheet.base,image])

@@ -251,10 +251,9 @@ export default function Display({account,widgets,editWidgets,offline,unsaved,don
   avalanche:s.avalancheRegion||'Warnregion wählen',ski:s.resort||'Gebiet wählen',water:s.waterStation||'Messstelle wählen',
   climate:'Temperatur und Luftfeuchte',garmin:sport,coros:sport}
  const change=(patch:Partial<Settings>)=>{set({...s,...patch});preview('');fail('')}
- useEffect(()=>{
-  connected(account.sportSet)
-  if(account.sportSet&&opened===provider)fail('')
- },[account.sportSet])
+ // Every answer counts. Removing and connecting again can happen between two polls.
+ useEffect(()=>{connected(account.sportSet)},[account.settings])
+ useEffect(()=>{if(sportSet&&opened===provider)fail('')},[sportSet])
  useEffect(()=>{
   unsaved.current=dirty
   return ()=>{unsaved.current=false}

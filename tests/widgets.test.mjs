@@ -84,6 +84,26 @@ test('one calendar uses the same title weight and blue time labels throughout, i
  assert.match(words,/Weihnachtsessen mit der Familie/)
  assert.match(words,/Volleyball.*Spieleabend.*Kino/)
 })
+test('a single event on a wide strip keeps its time next to the title',()=>{
+ for(const [w,h] of [[800,96],[600,120]]){
+  const svg=widgetMarkup(all,{agenda:fields.agenda.slice(0,1)},now,[],[{kind:'agenda',x:0,y:480-h,w,h}])
+  const x=text=>Number(svg.match(new RegExp('translate\\((\\d+)[^>]+><title>'+text+'</title>'))[1])
+  assert.equal(x('19:00'),x('Weihnachtsessen mit Mia und Noah'))
+ }
+})
+test('capital accents never cost the second event, and a busy day keeps the month below it',()=>{
+ const draw=(list,w,h)=>widgetMarkup(all,{agenda:list.map(([day,time,title])=>({day,time,title}))},now,[],[{kind:'agenda',x:w===200?600:0,y:480-h,w,h}])
+ for(const [first,second] of [['Kino','Ferien Österreich'],['Übung','Kino'],['Écublens','Ägypten']]){
+  const svg=draw([['Heute','19:00',first],['Do 31.12.','10:00',second]],300,120)
+  assert.ok(svg.includes('<title>'+first+'</title>')&&svg.includes('<title>'+second+'</title>'),first+' · '+second)
+ }
+ const busy=draw([['Heute','09:00','Standup'],['Heute','12:00','Mittag'],['Heute','19:00','Kino'],['Morgen','08:00','Zahnarzt'],['Do 24.12.','18:00','Bescherung']],200,480)
+ for(const text of ['Standup','Mittag','Kino','Zahnarzt','Bescherung','Dezember 2026'])assert.ok(busy.includes('<title>'+text+'</title>'),text)
+})
+test('the last value of a list stays in one piece',()=>{
+ const rows=[...paragraph(0,0,276,38,'Schlaf 7:04 h · Ruhepuls 57 · Body Battery 81',['strong','label']).svg.matchAll(/<title>([^<]+)</g)].map(m=>m[1])
+ assert.ok(rows.some(r=>r.includes('Body Battery 81')),rows.join(' / '))
+})
 test('capital accents clear the clip, the calendar badge and descenders on the previous line',async()=>{
  const draw=async svg=>{
   const page=new Uint8Array(frameSize).fill(0x11)
