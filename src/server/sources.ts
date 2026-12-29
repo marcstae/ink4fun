@@ -1,6 +1,7 @@
 import {cached,load,plain} from './feed.ts'
 export {clearCalendars} from './feed.ts'
-import {swissTime,validDay,widgetLimit,type Place,type Settings,type SnowStation,type Station} from '../lib/model.ts'
+import {sportFor,swissTime,validDay,widgetLimit,type Place,type Settings,type SnowStation,type Station} from '../lib/model.ts'
+import {sportData,type Sport} from './sport.ts'
 import {check,config,sha,unlockCalendar} from './security.ts'
 import {calendarLink,readAgenda,type Slot} from './calendar.ts'
 import {swissGrid,astronomy,historical,type DayImage} from './daily.ts'
@@ -19,7 +20,7 @@ export type Headline={title:string;link:string;date:number}
 type Departure={time:number;delay:number;line:string;to:string;platform:string}
 type Board={at:number;rows:Departure[]}
 export type Fields={weather?:Weather;climate?:Climate;news?:Headline;peak?:ReturnType<typeof peakFor>;agenda?:Slot[];departures?:Board;snow?:ReturnType<typeof snowFrom>
- apod?:DayImage;air?:DayImage;trip?:ReturnType<typeof tripFor>;votes?:VoteInfo;fuel?:Awaited<ReturnType<typeof fuelAt>>
+ apod?:DayImage;air?:DayImage;trip?:ReturnType<typeof tripFor>;votes?:VoteInfo;fuel?:Awaited<ReturnType<typeof fuelAt>>;garmin?:Sport;coros?:Sport
  avalanche?:Awaited<ReturnType<typeof avalancheAt>>;ski?:Awaited<ReturnType<typeof skiAt>>;water?:Awaited<ReturnType<typeof waterAt>>}
 
 export function newsFrom(xml:string,now:number):Headline {
@@ -209,6 +210,10 @@ export async function sources(s:Settings,encrypted:string,now:number,preview=fal
  const compare=s.climate&&needsWeather(s,now,room?.indoor)
  if(s.weather||s.animal||compare)jobs.push(forecast(s,now,preview||compare).then(value=>{if(value)fields.weather=value}))
  if(s.news)add('news','srf',20,720,()=>newsFor(now))
+ if(room?.sport){
+  const {me,sport}=room,provider=sportFor(me)
+  if(s[provider])add(provider,day+':'+sha(sport)+':'+s.sportMode,15,15,()=>sportData(me,sport,s.sportMode,day))
+ }
  if(s.peak)fields.peak=peakFor(day,s)
  if(s.departures&&s.stationId)add('departures',s.stationId,10,30,()=>boardAt(s.stationId,now))
  if(s.snow&&s.snowId)add('snow',s.snowId,30,120,()=>snowAt(s.snowId,now))

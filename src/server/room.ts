@@ -2,7 +2,7 @@ import {climateFreshMs,roomClimate,validClimate,type Climate,type Outdoor,type R
 import type {Person,Settings} from '../lib/model.ts'
 
 // Only a real display request may attach a continuation of a confirmed full-screen tip.
-export type Room={me:Person;indoor:Reading|null;followUp?:(advice:Climate['advice'])=>Climate['followUp']}
+export type Room={me:Person;indoor:Reading|null;sport?:string;followUp?:(advice:Climate['advice'])=>Climate['followUp']}
 
 // Bad or missing sensor words must never prevent a delivery or replace the last good pair.
 export function readRoom(headers:Headers){

@@ -14,7 +14,7 @@ export async function request(path:string,body?:unknown){
   // A card has more than half a megabyte, a sticker up to eleven. Weak mobile networks need longer for that.
   // The next poll waits for the running one, so a poll that hangs has to end soon.
   res=await fetch('/api/'+path,{cache:'no-store',redirect:'error',signal:AbortSignal.timeout(data&&data.length>1e5?120000:path==='state'?15000:35000),
-   ...(path==='state'?{headers:{'X-Widget-Catalog':'2'}}:{}),
+   ...(path==='state'?{headers:{'X-Widget-Catalog':'3'}}:{}),
    ...(data?{method:'POST',headers:{'Content-Type':'application/json'},body:data}:{})})
  }catch{throw new AppError('Keine Verbindung. Bitte erneut versuchen.')}
  finally{if(data)posts--}

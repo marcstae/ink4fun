@@ -94,7 +94,7 @@ Ein Farbwechsel dauerte auf den beiden Testgeräten rund **26 Sekunden**. Pro Ra
   <img src="docs/bilder/laufzeit.webp" width="32%" alt="Displaystatus mit geschätzter Laufzeit, letztem Kontakt, nächstem Abruf und aufklappbaren Details">
 </p>
 
-Jede Person wählt für ihren Rahmen **Vollbild** oder **Mit Widgets**. Ein Widget steht unten, zwei stehen rechts. Drei oder vier teilen sich beide Ränder. Die Karte bleibt ganz sichtbar. Die Bilder öffnen sich in der Originalauflösung von 800 × 480 Pixeln.
+Jede Person wählt für ihren Rahmen **Vollbild** oder **Mit Widgets**. Ein einzelnes Widget steht je nach Inhalt unten oder rechts, zwei stehen rechts. Drei oder vier teilen sich beide Ränder. Die Karte bleibt ganz sichtbar. Die Bilder öffnen sich in der Originalauflösung von 800 × 480 Pixeln.
 
 <p align="center">
   <a href="docs/bilder/postkarte.png"><img src="docs/bilder/rahmen-postkarte.webp" width="48%" alt="Vollbild mit der Schlittelkarte"></a>
@@ -105,7 +105,9 @@ Jede Person wählt für ihren Rahmen **Vollbild** oder **Mit Widgets**. Ein Widg
   <a href="docs/bilder/unterwegs.png"><img src="docs/bilder/rahmen-unterwegs.webp" width="48%" alt="Rechts stehen ein Luftbild von Locarno und eine Ausflugsidee, unten die Abfahrten und der Countdown"></a>
 </p>
 
-Von **17 Widgets** passen bis zu vier gleichzeitig aufs Display. Solange Platz ist, bleiben alle mit verfügbaren Daten sichtbar. Die mittlere Taste am Rahmen blendet die Zusatzinfos vorübergehend aus und wieder ein.
+Pro Konto stehen **18 Widgets** zur Wahl. Bis zu vier passen gleichzeitig aufs Display. Die mittlere Taste am Rahmen blendet die Zusatzinfos vorübergehend aus und wieder ein.
+
+Unter **Widgets → Mit Widgets → Draussen** findet Marc Garmin und Alina COROS. Nach dem [Verbinden des Sportkontos](docs/aufbau.md#garmin-und-coros) kannst du die letzte Aktivität, Tageswerte oder beides anzeigen. **Automatisch** bevorzugt eine Aktivität von heute, dann heutige Tageswerte und schliesslich die letzte verfügbare Aktivität.
 
 <details>
 <summary>Welche Widgets haben Vorrang?</summary>
@@ -169,7 +171,7 @@ Die Pfeile zeigen, wer die Anfrage startet. Ein Reverse-Proxy oder Tunnel nimmt 
 
 ### Eine Karte von Alina an Marc
 
-1. **Im Browser.** Der [Editor](src/ui/Editor.tsx) speichert Alinas Entwurf in IndexedDB. Beim [Export](src/lib/export.ts) entstehen drei Bildgrössen. Für Fotos und Sticker verteilt [EPD Optimize](https://github.com/paperlesspaper/epdoptimize) die sechs Panel-Farben zu einem Punktraster. Stiftstriche und Schrift kommen anschliessend dazu.
+1. **Im Browser.** Der [Editor](src/ui/Editor.tsx) speichert Alinas Entwurf in IndexedDB. Beim [Export](src/lib/export.ts) entstehen drei Bildgrössen. Für Fotos und Sticker verteilt [EPD Optimize](https://github.com/paperlesspaper/epdoptimize) die sechs Panel-Farben mit dem Fan-Verfahren. Stiftstriche und Schrift kommen anschliessend in der [gewählten Tintenfarbe](docs/widgetdesign.md) dazu.
 2. **Auf dem Server.** Die PWA sendet das Bildpaket mit `POST /api/publish`. Die [Next.js-API](src/server/api.ts) prüft Sitzung und Eingaben. Ein [PocketBase-Hook](pb/pb_hooks/post.pb.js) schreibt Bild und Posteintrag in einer SQLite-Transaktion. Bei einem erneuten Sendeversuch erkennt er denselben Auftrag an Anfrage-ID und Inhalt. So entsteht nach einem Verbindungsabbruch keine zweite Karte.
 3. **Beim Abruf.** Marcs Rahmen schickt mit `GET /api/device` seinen Geräteschlüssel, den Hash des sichtbaren Bildes, Akkustand und verfügbare Messwerte. [PocketBase](pb/pb_hooks/post.js) ermittelt anhand der Serverzeit die jüngste fällige Karte von Alina. Ein geplanter Versand braucht damit weder Cronjob noch Warteschlange.
 4. **Beim Rendern.** Der [Webdienst](src/server/widgets.ts) wählt die passende Bildgrösse und ergänzt Marcs Widgets. Bei einem bereits bestätigten, unveränderten Bild genügt in der Regel `204 No Content`. Sonst liefert er mit `200 OK` das vollständige Raster. `X-Next` gibt dem Rahmen einen Hinweis für den nächsten Abruf.

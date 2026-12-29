@@ -1,11 +1,12 @@
 import {swissTime,type Settings,type Widget} from '../lib/model.ts'
 import {dayIndex} from '../lib/visibility.ts'
 import {line,paragraph,width,type Ink,type Face} from './typeset.ts'
-import {date,header} from './section.ts'
+import {at,belowBadge,beside,date,header,rule} from './section.ts'
 import {countdown} from './moments.ts'
 import {outline} from './peaks.ts'
 import type {Fields} from './sources.ts'
 import type {VoteInfo} from './votes.ts'
+import {sportTile} from './sport-tile.ts'
 
 const stamp=(ms:number)=>date(swissTime(ms))+' '+swissTime(ms).slice(11)
 
@@ -29,12 +30,20 @@ function summit(peak:NonNullable<Fields['peak']>,location:string,w:number,h:numb
   return header('peak',w,'Gipfel')+name.svg+line(0,top,w,altitude,'strong')+
    swissMap(peak,Math.round((w-size)/2),top+20,size)+line(0,h-15,w,from(w))
  }
- const big=w>500,size=big?Math.round(h*1.44):124
- const span=w-size-12
- const name=paragraph(0,big?32:29,big?span/2:span,big?h-28:43,peak.title,['title','lead','strong'])
- return header('peak',big?span/2:span,'Gipfel')+name.svg+swissMap(peak,w-size-5,1,size)+
-  (big?line(span/2,6,span/2-4,altitude,width(altitude,'title')<=span/2-4?'title':'lead')+line(span/2,42,span/2-4,from(span/2-4)):
-   line(0,76,span,altitude,width(altitude,'strong')<=span?'strong':'label'))
+ if(w>500){
+  const size=Math.round(h*1.44),split=Math.round(w*.38)
+  const x=split+size+22,room=w-x
+  const text=from(room)
+  return header('peak',split-28,'Gipfel des Tages')+
+   paragraph(0,32,split-28,h-32,peak.title,['title','lead','strong']).svg+
+   rule(split-14,3,1,h-6)+swissMap(peak,split,1,size)+
+   line(x,h/2-(text?24:9),room,altitude,width(altitude,'title')<=room?'title':'lead')+
+   line(x,h/2+10,room,text,width(text,'strong')<=room?'strong':'body')
+ }
+ const span=w-136
+ const name=paragraph(0,belowBadge(peak.title,'title',29),span,43,peak.title,['title','lead','strong'])
+ return header('peak',span,'Gipfel')+name.svg+swissMap(peak,w-129,1,124)+
+  line(0,Math.min(76,36+name.height),span,altitude,width(altitude,'strong')<=span?'strong':'label')
 }
 
 type Snow=NonNullable<Fields['snow']>
@@ -51,28 +60,29 @@ function snowTile(v:Snow,w:number,h:number){
  const delta=v.change===null?'':(v.change>0?'+':'')+v.change+' cm in 24 h'
  const value=v.cm+'',wide=w>500,tall=w<200
  const size=wide||tall?'hero':'value'
- const top=tall?42:wide&&h>80?44:32
+ const top=tall?38:wide&&h>80?44:32
  const unit=width(value,size)+8
  const main=line(0,top,unit,value,size)+line(unit,top+(size==='hero'?16:11),37,'cm','lead')
  if(wide){
-  const x=Math.max(unit+52,Math.round(w*.31))
-  const plot=Math.round(w*.29)
-  const room=w-x-(delta?plot+21:0)
-  const name=paragraph(x,6,room,h-46,v.name,['title','lead','strong','label'])
-  let svg=header('snow',x-12,'Schneehöhe')+main+name.svg+
-   line(x,h-40,room,height,'reading')+line(x,h-16,room,'WSL / SLF · '+time,'body')
+  const x=Math.max(unit+72,Math.round(w*.29))
+  const plot=Math.round(w*.29),room=w-x-(delta?plot+20:0)
+  const name=paragraph(0,0,room,h-44,v.name,['title','lead','strong','label'])
+  const svg=header('snow',x-28,'Schneehöhe')+main+
+   beside(x,h,{above:name.above,height:name.height+40,svg:name.svg+line(0,name.height,room,height,'strong')+
+    line(0,name.height+20,room,'WSL / SLF · '+time,'label')})
   if(delta){
-   if(v.history)svg+=trend(v.history,w-plot,3,plot,h-34)
-   svg+=line(w-plot/2,v.history?h-22:h/2-7,plot,delta,width(delta,'lead')<=plot?'lead':'strong','blue','middle')
+   return svg+(v.history?trend(v.history,w-plot,3,plot,h-34):rule(w-plot-10,3,1,h-6))+
+    line(w-plot/2,v.history?h-22:h/2-7,plot,delta,width(delta,'lead')<=plot?'lead':'strong','blue','middle')
   }
   return svg
  }
  if(tall){
-  const name=paragraph(0,88,w,43,v.name,['lead','strong','body'])
-  const y=93+name.height
-  return header('snow',w,'Schneehöhe',time)+main+name.svg+line(0,y,w,height,'body')+
-   (v.history?trend(v.history,0,y+19,w,152-y):'')+
-   line(0,177,w,delta,'strong','blue')+line(0,201,w,'WSL / SLF','body')
+  const name=paragraph(0,82,w,43,v.name,['lead','strong','body'])
+  const y=85+name.height
+  const plot=v.history&&trend(v.history,0,y+19,w,151-y)
+  const bottom=plot?178:y+24
+  return header('snow',w,'Schneehöhe',time)+main+name.svg+line(0,y,w,height,'strong')+
+   (plot||'')+line(0,bottom,w,delta,'strong','blue')+line(0,bottom+(delta?23:0),w,'WSL / SLF','label')
  }
  const station=v.name+' · '+height,room=w-unit-48
  return header('snow',w,'Schneehöhe · WSL / SLF',time)+main+
@@ -109,13 +119,13 @@ function measure(k:Widget,s:Settings,d:Fields):Metric|undefined{
 function metric(k:Widget,w:number,h:number,m:Metric){
  const {title,time='',value,unit='',detail,tone='black',until,later}=m
  const wide=w>500,tall=w<200
- const split=wide?Math.max(248,Math.floor(w*.39)):w
+ const split=wide?Math.max(248,Math.floor(w*.34)):w
  const small=!wide&&!tall
  const caption=k==='fuel'&&tall?'Villoel · 95':title
  const expiry=until?'Bis '+stamp(until):''
  const note=[!small&&expiry,m.note].filter(Boolean).join(' · ')
  const head=header(k,split,caption,small&&expiry?expiry:time)
- const top=tall?43:wide&&h>=90?42:31
+ const top=tall?40:wide&&h>=90?42:31
  const unitWidth=unit?width(unit,'lead')+8:0
  const faces:Face[]=later?['lead','strong','label']:tall?['hero','value','title','lead','strong']:['value','title','lead','strong']
  const face=faces.find(f=>Math.max(width(value,f),width(later||'',f))+unitWidth<=split)
@@ -124,17 +134,16 @@ function metric(k:Widget,w:number,h:number,m:Metric){
    (unit?line(width(value,face)+8,top+(face==='hero'?16:face==='value'?11:face==='title'?3:0),unitWidth,unit,'lead'):''):
   paragraph(0,top,split,tall?64:wide?44:40,value,['lead','strong','label']).svg
  if(wide){
-  const extra=w-split-26
-  const name=paragraph(0,0,extra,46,detail,['title','lead','strong'],tone)
-  const foot=paragraph(0,0,extra,h-name.height-5,note,['reading','body','caption'])
-  const y=Math.max(0,Math.floor((h-name.height-foot.height)/2))
-  return head+main+'<g transform="translate('+(split+26)+' '+y+')">'+name.svg+
-   '<g transform="translate(0 '+(name.height+4)+')">'+foot.svg+'</g></g>'
+  const extra=w-split-28
+  const name=paragraph(0,0,extra,h-(note?28:5),detail,['title','lead','strong','label'],tone)
+  const foot=paragraph(0,name.height+4,extra,h-name.height-8,note,['reading','strong','label'])
+  return head+main+beside(split+28,h,{above:name.above,height:name.height+foot.height+4,svg:name.svg+foot.svg})
  }
  if(tall){
-  const foot=paragraph(0,0,w,51,note,['body','caption'])
-  const body=paragraph(0,111,w,h-117-foot.height,detail,['title','lead','strong','body'],tone)
-  return head+main+body.svg+'<g transform="translate(0 '+(h+2-foot.height)+')">'+foot.svg+'</g>'
+  const foot=paragraph(0,0,w,51,note,['strong','label'])
+  const top=later?101:93
+  const body=paragraph(0,top,w,h-top-8-foot.height,detail,['title','lead','strong','body'],tone)
+  return head+main+body.svg+at(0,top+body.height+8,foot.svg)
  }
  const room=face?w-width(value,face)-unitWidth-12:0
  const aside=m.aside??(k!=='ski'?'':width(note,'caption')>room?note.replace(/^Pisten · /,''):note)
@@ -159,15 +168,15 @@ function voteTile(v:VoteInfo,day:string,w:number,h:number){
  const label=width(area,'label')+width(stampDate,'caption')<=part-37?area:area.split(' · ')[0]
  const h1=header('votes',part,label,stampDate)
  if(wide){
-  const body=paragraph(part+20,0,w-part-20,h-6,text,['title','lead','strong','body'])
-  const y=Math.max(6,Math.floor((h-body.height+6)/2))
-  return h1+line(0,37,part,stat,'strong')+'<g transform="translate(0 '+y+')">'+body.svg+'</g>'
+  const body=paragraph(0,0,w-part-28,h-6,text,['title','lead','strong','body'])
+  return h1+line(0,37,part,stat,'strong')+beside(part+28,h,body)
  }
  const name=paragraph(0,tall?37:32,w,h-(tall?83:51),text,['title','lead','strong','body','label'])
- return h1+name.svg+line(0,h-(tall?26:15),w,stat,tall&&width(stat,'lead')<=w?'lead':'strong')
+ return h1+name.svg+line(0,tall?50+name.height:h-15,w,stat,tall&&width(stat,'lead')<=w?'lead':'strong')
 }
 
 export function detailTile(k:Widget,w:number,h:number,d:Fields,s:Settings,now:number){
+ if(k==='coros'||k==='garmin')return d[k]&&sportTile(k,d[k],w,h)
  const day=swissTime(now).slice(0,10)
  if(k==='countdown'&&s.eventDate)return countdown(s,day,w,h)
  if(k==='peak'&&d.peak)return summit(d.peak,s.location,w,h)
@@ -176,9 +185,9 @@ export function detailTile(k:Widget,w:number,h:number,d:Fields,s:Settings,now:nu
  if(k==='trip'&&d.trip){
   const {title,canton,detail}=d.trip
   const wide=w>500,part=wide?Math.floor(w*.4):w
-  const tag=header(k,part,'Ausflug',canton)
-  if(wide)return tag+paragraph(0,30,part,h-28,title,['title','lead','strong']).svg+
-   paragraph(part+20,5,w-part-20,h-5,detail,['reading','body']).svg
+  const tag=header(k,part,'Ausflug · '+canton)
+  if(wide)return tag+paragraph(0,32,part,h-32,title,['title','lead','strong']).svg+
+   beside(part+28,h,paragraph(0,0,w-part-28,h-5,detail,['reading','body','label']))
   if(w>200){
    const label=width(title,'label')<=w-60?header(k,w,title,canton):header(k,w,title)
    return label+paragraph(0,34,w,h-34,detail,['body','caption']).svg

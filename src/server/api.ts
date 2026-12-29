@@ -2,7 +2,9 @@ import {readFile} from 'node:fs/promises'
 import sharp from 'sharp'
 import {appOrigin,authenticate,check,config,createSession,json,lockCalendar,Problem,rpc,settingsOf,sha,storedSettings,verifyOrigin} from './security.ts'
 import {finishLogin,loginRedirect} from './pocketid.ts'
-import {type Account,type Device,type Widget,defaults,widgets,widgetLimit,isBuiltIn,categoryKey,fallbackCategory,liveContact} from '../lib/model.ts'
+import {type Account,type Device,type Widget,defaults,widgets,widgetLimit,isBuiltIn,categoryKey,fallbackCategory,liveContact,sportFor} from '../lib/model.ts'
+import {setSport} from './sport.ts'
+import {corosAuth} from './coros.ts'
 import {block,packSize,valid} from '../lib/panel.ts'
 import {assetPack,assetPath,decodePack,imagePack,includedUploads,preview} from './render.ts'
 import {build} from './build.ts'
@@ -89,6 +91,11 @@ async function route(req:Request,parts:string[]){
   return Response.json({ok:true},{headers:{'Set-Cookie':cookie(token)}})
  }
  const session=sessionId(req)
+ if(!post&&(action==='coros-connect'||action==='coros-callback')){
+  const {me}=await rpc<Pick<Account,'me'>>('identity',{session})
+  check(sportFor(me)==='coros')
+  return corosAuth(req,session,action==='coros-callback')
+ }
  if(!post){
   if(action==='state'||action==='headlines'){
    const {batteryLog,recipient,indoor,...me}=await rpc<Omit<Account,'climate'>&Room&{batteryLog:string;recipient:Receiver}>('state',{session})
@@ -110,10 +117,14 @@ async function route(req:Request,parts:string[]){
     const sharedCalendarSet=!!config().sharedCalendar
     if(sharedCalendarSet&&!me.calendarSet&&!Object.hasOwn(me.settings,'calendarSource'))settings.calendarSource='shared'
     const climate=await roomStatus({me:me.me,indoor},settings,me.time)
-    // Open pre-climate PWAs poll this route and try to render every returned widget icon.
-    if(!req.headers.has('X-Widget-Catalog')){
-     settings.order=settings.order.filter(k=>k!=='climate')
-     settings.pinned=settings.pinned.filter(k=>k!=='climate')
+    // Older PWAs render every icon returned by this route.
+    const catalog=req.headers.get('X-Widget-Catalog')
+    if(catalog!=='3'){
+     const known=(k:Widget)=>k!=='garmin'&&k!=='coros'&&(catalog==='2'||k!=='climate')
+     settings.order=settings.order.filter(known)
+     settings.pinned=settings.pinned.filter(known)
+     const {garmin,coros,sportMode,...legacy}=settings
+     return Response.json({...me,settings:legacy,sharedCalendarSet,climate,build})
     }
     return Response.json({...me,settings,sharedCalendarSet,climate,build})
    }
@@ -126,6 +137,12 @@ async function route(req:Request,parts:string[]){
   }
   if(action==='image')return processPreview(req.signal,()=>image(req,session,id))
  }else{
+  if(action==='sport'){
+   const {me}=await rpc<Pick<Account,'me'>>('identity',{session})
+   const {key}=await json(req,2300)
+   await setSport(session,me,key)
+   return Response.json({sportSet:!!key})
+  }
   if(Object.hasOwn(lookups,action)){
    await rpc('identity',{session})
    const {name}=await json(req,512)
@@ -146,7 +163,13 @@ async function route(req:Request,parts:string[]){
    if(Array.isArray(order)&&widgets.some(k=>!order.includes(k))){
     // A page from an earlier release does not know every widget. The stored choice stays for the others.
     const stored=storedSettings((await rpc<Account>('state',{session})).settings)
-    q.settings={...stored,...sent,order:[...order,...stored.order.filter(k=>!order.includes(k))]}
+    const hiddenPins=stored.pinned.filter(k=>!order.includes(k))
+    check(sent?.pinned===undefined||Array.isArray(sent.pinned))
+    const pinned=sent?.pinned?[...sent.pinned,...hiddenPins]:stored.pinned
+    if(Array.isArray(q.previousPins))q.previousPins=[...q.previousPins,...hiddenPins]
+    let i=0
+    q.settings={...stored,...sent,pinned,order:stored.order.map(k=>order.includes(k)?order[i++]:k)}
+    check(i===order.length)
    }
    const settings=settingsOf(q.settings)
    if(settings.calendarSource==='shared'){
@@ -156,6 +179,7 @@ async function route(req:Request,parts:string[]){
    const calendar=q.calendar===undefined?undefined:lockCalendar(calendarLink(q.calendar))
    if(action==='display-preview'){
      const current=await rpc<Room&{calendar:string;data:string}>('preview',{session})
+     check(!settings[sportFor(current.me)==='garmin'?'coros':'garmin'],'Falsches Sportkonto.')
      const {png,visible,calendarIssue}=await processPreview(req.signal,()=>displayPreview(settings,calendar??current.calendar,current.data,current))
      const image=media(png)
      image.headers.set('X-Widgets',visible.join(','))

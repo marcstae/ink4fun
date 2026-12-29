@@ -1,8 +1,8 @@
 import {useEffect,useRef,useState,type PointerEvent,type RefObject} from 'react'
-import {ArrowDown,ArrowUp,ArrowUpDown,GripVertical,ChevronLeft,BatteryLow,Battery,Mail,Images,Download,Thermometer,CalendarDays,CloudSun,Eye,Mountain,BusFront,Newspaper,RefreshCw,Save,Snowflake,CalendarHeart,PawPrint,Telescope,Map,MapPinned,Fuel,MountainSnow,Waves,CableCar,Repeat2,ChevronDown,ChevronRight,WifiOff,Moon,Plug,Radio,BookOpen,Pin,Clock3} from 'lucide-react'
-import {swissTime,widgetTitles,widgetLimit,validFuel,required,incomplete,liveContact,type Account,type Settings,type Widget} from '../lib/model.ts'
+import {ArrowDown,ArrowUp,ArrowUpDown,GripVertical,ChevronLeft,BatteryLow,Battery,Mail,Images,Download,Thermometer,CalendarDays,CloudSun,Eye,Mountain,BusFront,Newspaper,RefreshCw,Save,Snowflake,CalendarHeart,PawPrint,Telescope,Map,MapPinned,Fuel,MountainSnow,Waves,CableCar,Repeat2,ChevronDown,ChevronRight,WifiOff,Moon,Plug,Radio,BookOpen,Pin,Clock3,Activity,Watch} from 'lucide-react'
+import {sportFor,sportModes,swissTime,widgetTitles,widgetLimit,validFuel,required,incomplete,liveContact,type Account,type Settings,type Widget} from '../lib/model.ts'
 import {call,readable,request,message} from '../lib/client.ts'
-import {WidgetOptions,type Stories} from './WidgetOptions.tsx'
+import {SportOptions,WidgetOptions,type Stories} from './WidgetOptions.tsx'
 import {Dialog,IconButton} from './common.tsx'
 import {Topic} from './Help.tsx'
 import {RoomClimate,VentilationCoach} from './RoomClimate.tsx'
@@ -11,11 +11,11 @@ function SwissCross(){
  return <svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M7 0h6v7h7v6h-7v7H7v-7H0V7h7Z"/></svg>
 }
 const icons={weather:CloudSun,agenda:CalendarDays,news:Newspaper,peak:Mountain,departures:BusFront,snow:Snowflake,
- countdown:CalendarHeart,animal:PawPrint,apod:Telescope,air:Map,trip:MapPinned,fuel:Fuel,votes:SwissCross,avalanche:MountainSnow,water:Waves,ski:CableCar,climate:Thermometer}
+ countdown:CalendarHeart,animal:PawPrint,apod:Telescope,air:Map,trip:MapPinned,fuel:Fuel,votes:SwissCross,avalanche:MountainSnow,water:Waves,ski:CableCar,climate:Thermometer,garmin:Activity,coros:Watch}
 const groups:Record<string,Widget[]>={
  Alltag:['agenda','weather','climate','departures','fuel','votes','news'],
  Entdecken:['animal','countdown','peak','trip','apod','air'],
- Draussen:['water','snow','avalanche','ski']
+ Draussen:['water','snow','avalanche','ski','garmin','coros']
 }
 const layouts={full:'Vollbild',both:'Mit Widgets'} as const
 export function powerLabel(account:Account){
@@ -218,6 +218,8 @@ export default function Display({account,widgets,editWidgets,offline,unsaved,don
  const [saved,markSaved]=useState(account.settings)
  const autoEnabled=useRef(false)
  const [link,setLink]=useState<string>()
+ const provider=sportFor(account.me)
+ const [sportSet,connected]=useState(account.sportSet)
  const [busy,lock]=useState(false)
  const [error,fail]=useState('')
  const [img,preview]=useState('')
@@ -240,13 +242,19 @@ export default function Display({account,widgets,editWidgets,offline,unsaved,don
  const dirty=(!shared&&link!==undefined)||settingsKey(s)!==settingsKey(saved)
  const {climateCoach,latitude,longitude,location,region}=s
  const canSave=dirty&&(!paused||link===undefined&&settingsKey(s)===settingsKey({...saved,climateCoach,latitude,longitude,location,region}))
- const items=group==='Aktiv'?active:group==='Alle'?s.order:s.order.filter(k=>groups[group].includes(k))
+ const items=(group==='Aktiv'?active:group==='Alle'?s.order:s.order.filter(k=>groups[group].includes(k)))
+  .filter(k=>k!=='garmin'&&k!=='coros'||k===provider)
+ const sport=sportSet?sportModes[s.sportMode]:'Konto verbinden'
  const summary={weather:s.location,agenda:shared?s.busy?'Unser Kalender · Anonym':'Unser Kalender':s.busy?'Anonyme Anzeige':'Mit Termintiteln',news:'Schweiz',departures:s.station||'Haltestelle wählen',peak:'Ab '+s.location,snow:s.snowStation||'Messstation wählen',
   countdown:s.event||'Ereignis wählen',animal:s.pet==='both'?'Im Wechsel':s.pet==='duck'?'Ente':'Otter',apod:'Astronomie',air:'swisstopo',trip:'Schweiz',
   votes:s.level==='ch'?'Schweiz':s.level==='town'?s.town||'Gemeinde wählen':s.canton,fuel:s.compare?'Mit Fahrtkosten':'Villnachern',
   avalanche:s.avalancheRegion||'Warnregion wählen',ski:s.resort||'Gebiet wählen',water:s.waterStation||'Messstelle wählen',
-  climate:'Temperatur und Luftfeuchte'}
+  climate:'Temperatur und Luftfeuchte',garmin:sport,coros:sport}
  const change=(patch:Partial<Settings>)=>{set({...s,...patch});preview('');fail('')}
+ useEffect(()=>{
+  connected(account.sportSet)
+  if(account.sportSet&&opened===provider)fail('')
+ },[account.sportSet])
  useEffect(()=>{
   unsaved.current=dirty
   return ()=>{unsaved.current=false}
@@ -286,6 +294,14 @@ export default function Display({account,widgets,editWidgets,offline,unsaved,don
   change({[key]:checked,pinned:pins,smart})
   open(checked&&key!=='news'&&key!=='peak'&&key!=='climate'?key:undefined)
  }
+ async function connectSport(key:string){
+  lock(true);fail('');preview('')
+  try{
+   const {sportSet}=await call<{sportSet:boolean}>('sport',{key})
+   connected(sportSet)
+   if(!sportSet)toggle(provider,false)
+  }catch(e){fail(message(e))}finally{lock(false)}
+ }
  function missing(key:Widget,text:string){
   if(!widgets)editWidgets()
   sorting(false);filter('Alle');open(key);fail(text)
@@ -296,6 +312,7 @@ export default function Display({account,widgets,editWidgets,offline,unsaved,don
   const calendar=shared?undefined:link?.trim()
   const key=isFull?undefined:incomplete(s)
   if(key)return missing(key,required[key]![1])
+  if(!isFull&&s[provider]&&!sportSet)return missing(provider,'Bitte '+widgetTitles[provider]+' verbinden oder das Widget ausschalten.')
   if(s.agenda&&!isFull){
    if(shared&&!account.sharedCalendarSet)return missing('agenda','Der gemeinsame Kalender ist nicht eingerichtet.')
    if(!shared&&!calendar&&(!account.calendarSet||calendar===''))return missing('agenda','Bitte den Kalenderlink eintragen oder das Widget ausschalten.')
@@ -364,8 +381,10 @@ export default function Display({account,widgets,editWidgets,offline,unsaved,don
        </button>:<label className="widget-label grow" htmlFor={'toggle-'+key}>{text}</label>}
         <label className="widget-switch"><input id={'toggle-'+key} type="checkbox" aria-label={title} checked={s[key]} onChange={e=>toggle(key,e.target.checked)}/></label>
       </div>
-      {expanded&&s[key]&&<WidgetOptions kind={key} s={s} change={change} now={account.time} stories={headlines}
-        calendarSet={account.calendarSet} sharedCalendarSet={account.sharedCalendarSet} link={link} setLink={v=>{setLink(v);fail('')}}/>}
+      {expanded&&s[key]&&(key===provider?
+       <SportOptions provider={provider} mode={s.sportMode} choose={sportMode=>change({sportMode})} linked={sportSet} connect={connectSport}/>:
+       <WidgetOptions kind={key} s={s} change={change} now={account.time} stories={headlines}
+        calendarSet={account.calendarSet} sharedCalendarSet={account.sharedCalendarSet} link={link} setLink={v=>{setLink(v);fail('')}}/>)}
      </div>
     })}</div>}
     </>}

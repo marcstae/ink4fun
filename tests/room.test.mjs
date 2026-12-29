@@ -23,10 +23,13 @@ function weather(time='2026-02-21T13:00',offset=3600){
 }
 
 test('existing display preferences retain all pins, layout and order, coach starts on and can be disabled',()=>{
- const {climate,climateCoach,...old}=defaults
- const order=widgets.slice(0,-1).reverse()
+ const {climate,climateCoach,garmin,coros,sportMode,...old}=defaults
+ const order=widgets.filter(k=>!['climate','garmin','coros'].includes(k)).reverse()
  const config=storedSettings({...old,order,agenda:true,news:true,pinned:['news','agenda']})
- assert.deepEqual(config.order,[...order,'climate'])
+ assert.deepEqual(config.order,[...order,'climate','garmin','coros'])
+ assert.equal(config.garmin,false)
+ assert.equal(config.coros,false)
+ assert.equal(config.sportMode,'auto')
  assert.deepEqual(config.pinned,['news','agenda'])
  assert.equal(config.layout,'full')
  assert.equal(config.climate,false)

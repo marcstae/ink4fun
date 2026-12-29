@@ -43,9 +43,9 @@ export function weatherBox(a:Weather,place:string,w:number,h:number){
   const future=w>500,split=future?293:w
   const temp=width(temperature,'value')>74?'title':'value'
   return header('weather',split,place,a.time)+icon(a.code,a.night,0,29,43)+line(48,35,split-200,temperature,temp)+
-   line(0,77,113,a.state,'strong')+line(split-150,32,150,feels)+
+   line(0,77,113,a.state,'strong')+line(split-150,32,150,feels,'strong')+
    line(split-150,54,150,today.min+'° bis '+today.max+'°','strong')+windRain(a,split-150,75,150)+
-   (future?forecast(days,split+20,0,w-split-20,h):'')
+   (future?rule(split+10,3,1,h-6)+forecast(days,split+20,0,w-split-20,h):'')
  }
  const head=header('weather',w,place,width(place,'label')+width(a.time,'caption')<=w-37?a.time:'')
  const big=h>300
@@ -58,7 +58,7 @@ export function weatherBox(a:Weather,place:string,w:number,h:number){
   for(const [i,d] of days.entries()){
    const y=266+66*i
    svg+=rule(0,y,w)+line(0,y+26,34,weekday(d),'lead')+icon(d.code,false,36,y+13,40)+
-    range(d,w-45,y+14,86)+line(w,y+37,80,d.rain+' %','body','blue','end')
+    range(d,w-45,y+14,86)+line(w,y+37,80,d.rain+' %','strong','blue','end')
   }
   return svg
  }
@@ -66,7 +66,7 @@ export function weatherBox(a:Weather,place:string,w:number,h:number){
  const top=53-(size==='hero'?15:size==='value'?12:8)
  return svg+line(54,top,75,temperature,size)+line(w,36,44,today.max+'°','strong','red','end')+
   line(w,59,44,today.min+'°','strong','blue','end')+
-  line(0,87,w-86,a.state,width(a.state,'strong')<=w-86?'strong':'label')+line(w,87,83,feels,'body','black','end')+windRain(a,0,108,w)+
+  line(0,87,w-86,a.state,width(a.state,'strong')<=w-86?'strong':'label')+line(w,87,83,feels,width(feels,'strong')<=83?'strong':'label','black','end')+windRain(a,0,108,w)+
   rule(0,137,w)+forecast(days,0,149,w,h-149)
 }
 

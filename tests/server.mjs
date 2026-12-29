@@ -6,8 +6,8 @@ import {DatabaseSync} from 'node:sqlite'
 import {setTimeout as delay} from 'node:timers/promises'
 import {handle} from '../src/server/api.ts'
 import {nextCheck} from '../src/server/device.ts'
-import {appOrigin,authenticate,config,sha,unlockCalendar,rpc} from '../src/server/security.ts'
-import {sender,recipient,defaults} from '../src/lib/model.ts'
+import {appOrigin,authenticate,config,sha,lockCalendar,unlockCalendar,rpc} from '../src/server/security.ts'
+import {sender,recipient,defaults,swissTime} from '../src/lib/model.ts'
 import sharp from 'sharp'
 import {assetPack,assetPath,includedUploads,preview as pngPreview} from '../src/server/render.ts'
 import {block,valid} from '../src/lib/panel.ts'
@@ -25,7 +25,7 @@ const send=async(path,user,body,extra={},expected=200)=>{
  return res
 }
 const read=async(...args)=>(await send(...args)).json()
-const state=async who=>read('state',who,null,{'X-Widget-Catalog':'2'})
+const state=async who=>read('state',who,null,{'X-Widget-Catalog':'3'})
 const delivery=async who=>{
  const res=await send('device',who)
  const data=Buffer.from(await res.arrayBuffer())
@@ -45,6 +45,59 @@ for(const user of [sender,recipient]){
  cookies[user]=cookie.split(';')[0]
  const me=await state(user)
  assert.equal(me.me,user);assert.equal(me.phase,0,'Bitte eine frische Testdatenbank verwenden.')
+}
+{
+ const session=sha(cookies[recipient].split('=')[1])
+ const sport=lockCalendar('test-grant','coros:'+recipient)
+ await send('sport',recipient,{key:'test-garmin-key'},{},400)
+ await send('coros-connect',sender,null,{'Sec-Fetch-Site':'same-origin'},400)
+ await send('coros-connect',recipient,null,{'Sec-Fetch-Site':'cross-site'},400)
+ for(const [who,key] of [[sender,'coros'],[recipient,'garmin']]){
+  const settings={...defaults,[key]:true}
+  await send('settings',who,{settings},{},403)
+  await send('display-preview',who,{settings},{},400)
+ }
+ await rpc('sport',{session,sport})
+ const linked=await state(recipient)
+ assert.equal(linked.sportSet,true)
+ assert.equal((await state(sender)).sportSet,false)
+ assert.ok(!JSON.stringify(linked).includes(sport)&&!('sport' in linked))
+ const updated=lockCalendar('test-replacement','coros:'+recipient)
+ await rpc('refreshSport',{user:recipient,previous:sport,sport:updated})
+ await assert.rejects(rpc('refreshSport',{user:recipient,previous:sport,sport}),{status:409})
+ assert.equal((await rpc('preview',{session})).sport,updated)
+ assert.deepEqual(await read('sport',recipient,{key:''}),{sportSet:false})
+ await assert.rejects(rpc('refreshSport',{user:recipient,previous:updated,sport}),{status:409})
+ assert.equal((await state(recipient)).sportSet,false)
+ const settings={...defaults,garmin:true,sportMode:'both',pinned:['garmin'],order:['garmin',...defaults.order.filter(k=>k!=='garmin')]}
+ const original=globalThis.fetch,key='test-garmin-secret'
+ globalThis.fetch=async (url,opts)=>{
+  if(!String(url).startsWith('https://personal.connectapi.garmin.com/'))return original(url,opts)
+  if(url.endsWith('/token'))return new Response('mock.access.token')
+  if(url.includes('/activities?'))return new Response('',{status:503})
+  return Response.json({calendarDate:swissTime(Date.now()).slice(0,10),totalSteps:1234})
+ }
+ try{
+  assert.deepEqual(await read('sport',sender,{key}),{sportSet:true})
+  const connected=await state(sender)
+  assert.ok(connected.sportSet&&!JSON.stringify(connected).includes(key))
+  const draft={...settings,layout:'both',pinned:[]}
+  const image=await send('display-preview',sender,{settings:draft})
+  assert.equal(image.headers.get('X-Widgets'),'garmin')
+  const {width,height}=await sharp(Buffer.from(await image.arrayBuffer())).metadata()
+  assert.deepEqual([width,height],[800,480])
+  await send('sport',sender,{key:''})
+  assert.equal((await send('display-preview',sender,{settings:draft})).headers.get('X-Widgets'),'')
+ }finally{globalThis.fetch=original}
+ await send('settings',sender,{settings})
+ const old=(await read('state',sender,null,{'X-Widget-Catalog':'2'})).settings
+ assert.ok(old.order.includes('climate')&&!old.order.includes('garmin')&&!('sportMode' in old))
+ assert.deepEqual(old.pinned,[])
+ await send('settings',sender,{settings:{...old,pinned:null}},{},400)
+ await send('settings',sender,{settings:{...old,weather:true},previousPins:old.pinned})
+ assert.deepEqual((await state(sender)).settings,{...settings,weather:true})
+ await send('settings',sender,{settings:defaults})
+ console.log('Sportkonto, Verschlüsselung, getrennte Freigaben und ältere Widget-Auswahl OK')
 }
 const start=await delivery(recipient)
 const empty=await delivery(sender)

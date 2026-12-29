@@ -3,7 +3,7 @@ import {bitmapFonts} from './bitmap-fonts.ts'
 const escapeText=(s:string)=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replace(/[\x00-\x1f]/g,' ')
 export type Face=keyof typeof bitmapFonts
 export type Ink='black'|'red'|'blue'|'lime'|'white'
-type Glyph={advance:number;path:string}
+type Glyph={advance:number;path:string;above:number;below:number}
 
 // Decode the Latin-1 part of the same U8g2 strikes as the dashboard. Each run is one physical pixel high.
 function decode(encoded:string){
@@ -31,7 +31,7 @@ function decode(encoded:string){
     }
    }while(read(1))
   }
-  glyphs.set(String.fromCharCode(b[p]),{advance,path})
+  glyphs.set(String.fromCharCode(b[p]),{advance,path,above:-y-b[13],below:y+b[13]+height})
  }
  return {glyphs,cap:b[13]}
 }
@@ -49,6 +49,16 @@ export function width(text:string,f:Face){
  let w=0
  for(const c of clean(text))w+=glyph(c,f).advance
  return w
+}
+// Height relative to the cap line, including accents above and descenders below.
+export function bounds(text:string,f:Face){
+ let above=0,below=0
+ for(const c of clean(text)){
+  const g=glyph(c,f)
+  above=Math.max(above,g.above)
+  below=Math.max(below,g.below)
+ }
+ return {above,below}
 }
 function shortened(text:string,w:number,f:Face){
  if(width(text,f)<=w)return text
@@ -88,19 +98,42 @@ export function wrap(text:string,w:number,f:Face){
   row+=row?' '+word:word
  }
  if(row)rows.push(row)
+ // Balance the last two lines without changing the number of rows or breaking a word.
+ const i=rows.length-1
+ if(i>0&&!rows[i-1].endsWith('-')){
+  const words=rows[i-1].split(' ')
+  while(words.length>1){
+   const next=words.pop()+' '+rows[i],before=words.join(' ')
+   if(width(next,f)>w||width(next,f)>=width(rows[i-1],f)||before.endsWith(' ·')||next.startsWith('· '))break
+   rows[i-1]=before
+   rows[i]=next
+  }
+ }
  return rows
 }
 export function paragraph(x:number,y:number,w:number,h:number,text:string,faces:Face[],ink:Ink='black'){
- let f=faces[0],rows:string[]=[],count=0
+ let f=faces[0],rows:string[]=[],height=0,above=0
+ const offsets:number[]=[]
  const words=clean(text).split(' ')
  for(f of faces){
   if(f!==faces.at(-1)&&words.some(word=>width(word,f)>w))continue
   rows=wrap(text,w,f)
-  count=Math.max(0,Math.floor((h+3)/leading[f]))
-  if(rows.length<=count)break
+  offsets.length=0
+  height=above=0
+  let bottom=0
+  for(const row of rows){
+   const box=bounds(row,f)
+   const top=offsets.length?Math.max(height,bottom+1+box.above):0
+   if(top+leading[f]>h+3)break
+   if(!offsets.length)above=box.above
+   offsets.push(top)
+   bottom=top+box.below
+   height=top+leading[f]
+  }
+  if(rows.length===offsets.length)break
  }
- const fits=rows.length<=count
+ const count=offsets.length,fits=rows.length===count
  if(!fits&&count)rows.splice(count-1,rows.length,rows.slice(count-1).join(' '))
- return {fits,height:Math.min(count,rows.length)*leading[f],
-  svg:rows.slice(0,count).map((s,i)=>line(x,y+i*leading[f],w,s,f,ink)).join('')}
+ return {fits,height,above,
+  svg:offsets.map((top,i)=>line(x,y+top,w,rows[i].replace(/^· | ·$/g,''),f,ink)).join('')}
 }

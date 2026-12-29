@@ -5,7 +5,7 @@ import {settingsOf,storedSettings} from '../src/server/security.ts'
 import {sources,boardFrom,peakFor,weatherFrom,places,stations,snowFrom,snowStations} from '../src/server/sources.ts'
 import {widgetMarkup,widgetSlots} from '../src/server/widgets.ts'
 import {paint} from '../src/server/render.ts'
-import {line} from '../src/server/typeset.ts'
+import {line,paragraph,width} from '../src/server/typeset.ts'
 import {frameSize,valid} from '../src/lib/panel.ts'
 import {peaks} from '../src/server/peaks.ts'
 
@@ -83,6 +83,39 @@ test('one calendar uses the same title weight and blue time labels throughout, i
  const words=widgetMarkup(s,{agenda:data},now).replace(/<[^>]+>/g,' ').replace(/\s+/g,' ')
  assert.match(words,/Weihnachtsessen mit der Familie/)
  assert.match(words,/Volleyball.*Spieleabend.*Kino/)
+})
+test('capital accents clear the clip, the calendar badge and descenders on the previous line',async()=>{
+ const draw=async svg=>{
+  const page=new Uint8Array(frameSize).fill(0x11)
+  await paint(page,svg)
+  return page
+ }
+ const snow={...fields.snow,name:'Écublens'}
+ const weather=widgetMarkup({...all,order:['weather'],location:'Ålesund'},fields,now)
+ const strip=widgetMarkup({...all,order:['snow'],snow:true},{snow},now)
+ for(const svg of [weather,strip]){
+  assert.match(svg,/Ålesund|Écublens/)
+  assert.deepEqual(await draw(svg),await draw(svg.replace('overflow="hidden"','overflow="visible"')))
+ }
+ const s={...all,order:['news','weather','peak','agenda']}
+ const slot=widgetSlots(s).at(-1)
+ const svg=widgetMarkup(s,{agenda:[{day:'Heute',time:'Ganztags',title:'École de ski'}]},now,[],[slot])
+ assert.match(svg,/École de ski/)
+ const agenda=await draw(svg)
+ for(const y of [24,25]){
+  const start=(slot.y+12+y)*400+(slot.x+12)/2
+  assert.ok(agenda.subarray(start,start+12).every(b=>b===0x11))
+ }
+ const text=paragraph(0,0,width('Tag','lead'),60,'Tag Été',['lead'])
+ assert.ok(text.fits&&text.svg.includes('Été'))
+ const page=await draw(text.svg)
+ assert.ok(page.subarray(18*400,19*400).every(b=>b===0x11))
+ const event={...all,countdown:true,event:'Tag für Émile',eventDate:'2026-12-25',order:['peak','countdown']}
+ const side=widgetSlots(event).at(-1)
+ const countdown=widgetMarkup(event,{},now,[],[side])
+ assert.match(countdown,/7 Tage.*Tag für Émile/)
+ const gap=(side.y+12+147)*400+(side.x+12)/2
+ assert.ok((await draw(countdown)).subarray(gap,gap+88).every(b=>b===0x11))
 })
 test('a tall calendar fills spare space with a whole month, never at the expense of events',()=>{
  const s={...all,order:['agenda']}

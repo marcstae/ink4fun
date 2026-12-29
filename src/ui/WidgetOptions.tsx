@@ -1,7 +1,7 @@
 import {useState} from 'react'
 import {CalendarDays,EyeOff,ChevronDown,Check,RefreshCw,Search,MapPin,BusFront,Snowflake,Cake,Heart,TreePine,Plane,Star} from 'lucide-react'
 import {call} from '../lib/client.ts'
-import {cantons,symbols,swissTime,type Widget,type Settings,type Place,type Station,type SnowStation,type Area,type Municipality,type Resort,type WaterStation} from '../lib/model.ts'
+import {cantons,sportModes,symbols,swissTime,type Widget,type Settings,type Place,type Station,type SnowStation,type Area,type Municipality,type Resort,type WaterStation} from '../lib/model.ts'
 import {dayIndex} from '../lib/visibility.ts'
 import type {VoteInfo} from '../server/votes.ts'
 import {IconButton} from './common.tsx'
@@ -60,6 +60,32 @@ export function Lookup({settings,kind,choose}:{settings:Settings;kind:keyof type
 }
 
 const glyphs={heart:Heart,tree:TreePine,cake:Cake,plane:Plane,star:Star,calendar:CalendarDays}
+export function SportOptions({provider,mode,choose,linked,connect}:{
+ provider:'garmin'|'coros';mode:Settings['sportMode'];choose:(value:Settings['sportMode'])=>void;linked:boolean;connect:(key:string)=>void
+}){
+ const [key,setKey]=useState('')
+ return <div className="widget-detail stack small">
+  <label className="category-field">Anzeige<select value={mode} onChange={e=>choose(e.target.value as Settings['sportMode'])}>
+   {Object.entries(sportModes).map(([key,label])=><option key={key} value={key}>{label}</option>)}
+  </select></label>
+  <small>{mode==='auto'?'Eine Aktivität von heute hat Vorrang. Sonst siehst du die Tageswerte oder die letzte Aktivität.':
+   mode==='both'?'Aktivität und Tageswerte teilen sich einen Platz. Fehlt ein Teil, bekommt der andere mehr Raum.':
+   mode==='daily'?'Schritte, Schlaf und Ruhepuls von heute, soweit verfügbar.':'Sportart, Datum, Strecke und Dauer der letzten Aktivität, soweit verfügbar.'}</small>
+  {linked?<div className="row between">
+   <span className="chosen" role="status"><Check/>Verbunden</span>
+   <button className="link" onClick={()=>connect('')}>Zugang jetzt entfernen</button>
+  </div>:provider==='garmin'?<>
+   <a href="https://connect.garmin.com/app/settings/personalApiToken" target="_blank" rel="noreferrer">Persönlichen Schlüssel bei Garmin erstellen</a>
+   <label>Garmin-API-Schlüssel<input type="password" autoComplete="off" spellCheck="false" maxLength={2048} value={key}
+    onChange={e=>setKey(e.target.value.trim())} placeholder="Schlüssel einfügen"/></label>
+   <button disabled={!key} onClick={()=>{connect(key);setKey('')}}>Garmin verbinden</button>
+  </>:<>
+   <a href="/api/coros-connect" target="_blank" rel="noopener">COROS verbinden</a>
+   <small>Erteile die Freigabe für dein europäisches COROS-Konto im neuen Tab und kehre hierher zurück. ink4fun fragt nur Aktivitäten und Tageswerte ab und ändert keine Einträge.</small>
+  </>}
+  {!linked&&<small>Dein Zugang wird beim Verbinden verschlüsselt gespeichert. Deine Werte erscheinen auf deinem Rahmen.</small>}
+ </div>
+}
 function Countdown({s,change,now}:{s:Settings;change:Update;now:number}){
  const days=dayIndex(s.eventDate)-dayIndex(swissTime(now).slice(0,10))
  return <>

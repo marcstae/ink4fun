@@ -1,7 +1,7 @@
 import {dayIndex} from '../lib/visibility.ts'
 import type {Settings} from '../lib/model.ts'
-import {line,paragraph,width} from './typeset.ts'
-import {header} from './section.ts'
+import {bounds,line,paragraph,width} from './typeset.ts'
+import {beside,header} from './section.ts'
 
 const heart='<path fill="red" d="M50 86Q-3 48 17 24Q32 8 50 29Q70 8 84 26Q101 49 50 86Z"/>'
 const symbols={
@@ -30,7 +30,7 @@ export function monthGrid(day:string,w:number,top:number,h:number){
  for(let i=0;i<count;i++){
   const x=middle(offset+i),y=top+(1+Math.floor((offset+i)/7))*step,today=i+1===date.getUTCDate()
   if(today)svg+='<circle cx="'+x+'" cy="'+(y+5)+'" r="12" fill="red"/>'
-  svg+=line(x,y,22,String(i+1),today?'strong':'body',today?'white':'black','middle')
+  svg+=line(x,y,22,String(i+1),'strong',today?'white':'black','middle')
  }
  return svg
 }
@@ -41,18 +41,19 @@ export function countdown(s:Settings,day:string,w:number,h:number){
  const when=dateText(s.eventDate)+' '+s.eventDate.slice(0,4)
  const text=width(amount,'hero')<=w?'hero':width(amount,'value')<=w?'value':'title'
  if(w>500){
-  const size=h-6
-  const title=paragraph(size+12,0,w-size-245,h-26,s.event,['title','lead','strong'])
-  const y=Math.max(5,Math.floor((h-title.height-20)/2))
-  return icon(0,3,size,s.symbol)+'<g transform="translate(0 '+y+')">'+title.svg+'</g>'+
-   line(size+12,y+title.height+4,w-size-245,when)+line(w,h/2-13,235,amount,width(amount,'hero')<235?'hero':'value','black','end')
+  const size=h-6,face=width(amount,'hero')<=220?'hero':'value'
+  const x=size+width(amount,face)+42,room=w-x
+  const title=paragraph(0,0,room,h-28,s.event,['title','lead','strong','label'])
+  return icon(0,3,size,s.symbol)+line(size+10,h/2-15,220,amount,face)+
+   beside(x,h,{above:title.above,height:title.height+23,svg:title.svg+line(0,title.height+4,room,when,'strong')})
  }
  if(w<200){
   const title=paragraph(0,0,w,74,s.event,['title','lead','strong','body'])
   const top=184-title.height
-  const size=Math.min(64,top-77)
+  const amountY=top-Math.max(43,bounds(amount,text).below+1+title.above)
+  const size=Math.min(64,amountY-34)
   return header('countdown',w,'Countdown')+icon(0,27,size,s.symbol)+
-   line(0,top-43,w,amount,text)+'<g transform="translate(0 '+top+')">'+title.svg+'</g>'+line(0,201,w,when)
+   line(0,amountY,w,amount,text)+'<g transform="translate(0 '+top+')">'+title.svg+'</g>'+line(0,201,w,when,'strong')
  }
  return header('countdown',w,'Countdown',when)+icon(w-54,33,54,s.symbol)+
   line(0,29,w-60,amount,width(amount,'title')<=w-60?'title':'lead')+

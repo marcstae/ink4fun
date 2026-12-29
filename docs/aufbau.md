@@ -98,6 +98,17 @@ docker compose up -d --force-recreate --no-deps web
 
 Die App speichert den Link verschlüsselt in der privaten Serverkonfiguration. Der Schlüssel liegt in derselben Datei. Schütze sie und ihre Backups wie ein Passwort. Die App übermittelt dem Browser nur die Verfügbarkeit der Quelle. Für eine lokale Installation genügt ein Neustart der Web-App. Die Quelle lässt sich mit `node tools/shared-calendar.mjs --remove` und einem erneuten Start entfernen. Eigene Kalenderlinks und die Vollbildauswahl bleiben erhalten.
 
+### Garmin und COROS
+
+Beide Sportwidgets sind anfangs aus. Öffne **Widgets → Mit Widgets → Draussen**. Pro Konto erscheint nur der passende Anbieter. Das Verbinden gilt sofort. Wähle anschliessend die Anzeige, prüfe die **Vorschau** und tippe auf **Speichern**.
+
+- **Garmin** gehört zum ersten Konto (`sender`). Erstelle im eigenen [Garmin Connect](https://connect.garmin.com/app/settings/personalApiToken) einen persönlichen API-Schlüssel. Garmin zeigt ihn einmal an. Kopiere ihn direkt in das Schlüsselfeld und tippe auf **Garmin verbinden**. Die [Personal API](https://developer.garmin.com/gc-developer-program/personal/personal-api/) dient der privaten, nicht kommerziellen Nutzung eigener Daten. Die [Garmin-FAQ](https://developer.garmin.com/gc-developer-program/personal/personal-faq/) erklärt Ablauf und Widerruf. Bei Ablauf den alten Zugang entfernen und einen neuen Schlüssel eintragen.
+- **COROS** gehört zum zweiten Konto (`recipient`). Öffne ink4fun über die konfigurierte HTTPS-Adresse `LOVE_ORIGIN`. Tippe auf **COROS verbinden**, bestätige die Freigabe im neuen Tab und kehre zur App zurück. Die [europäische COROS-Schnittstelle](https://github.com/coroslab/COROS-MCP/blob/main/docs/en/getting-started.md) verwendet OAuth mit PKCE. Die Rückleitung führt zu `/api/coros-callback`. Die Freigabe umfasst `mcp.tools offline_access`. ink4fun ruft ausschliesslich die beiden [Lesefunktionen](https://github.com/coroslab/COROS-MCP/blob/main/docs/en/tools.md) `querySportRecords` für die jüngste Aktivität im vergangenen Jahr und `queryDailyHealthData` für heute auf.
+
+**Automatisch** wählt zuerst eine Aktivität des heutigen Schweizer Kalendertags, dann heutige Tageswerte, sonst die letzte Aktivität. **Beides** nutzt einen gemeinsamen Platz. Liefert nur eine Quelle Werte, bekommt sie diesen Platz ganz. Fehlende Werte entfallen, gemeldete null Schritte bleiben sichtbar. Ohne Daten gibt ein unangeheftetes Sportwidget den Platz frei.
+
+Der Dienst speichert die Zugangsdaten verschlüsselt und an Anbieter und Konto gebunden in `love_people.sport`. Die App erhält den Verbindungsstatus. Die angezeigten Sportwerte sind auf dem eigenen Rahmen für alle lesbar, die ihn sehen. Ergebnisse werden für 15 Minuten zwischengespeichert. **Zugang jetzt entfernen** löscht den Zugang in ink4fun. Für einen vollständigen Widerruf die Freigabe auch beim Anbieter entziehen. Bereits angezeigte Pixel bleiben bis zum nächsten Bildwechsel erhalten.
+
 ## 3. Zwei reTerminal E1002 vorbereiten
 
 Die Firmware ist für das **E1002 mit 7,3 Zoll Spectra 6**, ESP32-S3, 32 MiB Flash und 8 MiB OPI-PSRAM gebaut. Die letzte geprüfte Karte liegt im internen Flash. Eine SD-Karte ist dafür optional.
@@ -227,6 +238,7 @@ Der [Anmeldetest](../tests/server.mjs) prüft, ob das zweite Konto und die Gerä
 | Eingabe und Entwürfe | [Zeichenfläche](../src/ui/Paper.tsx), [lokale Entwürfe](../src/lib/drafts.ts), [Fotoimport](../src/lib/photo.ts) |
 | Farbe und Schrift | [Dithering](../src/lib/dither.ts), [Bildformat](../src/lib/panel.ts), [Pixelschriften](../src/server/typeset.ts) |
 | Widgets | [Auswahl](../src/lib/visibility.ts), [Datenquellen](../src/server/sources.ts), [Platzierung](../src/server/widgets.ts) |
+| Sport | [Garmin und Auswahl](../src/server/sport.ts), [COROS](../src/server/coros.ts), [Anzeige](../src/server/sport-tile.ts), [Tests mit Beispieldaten](../tests/sport.test.mjs) |
 | Raumklima | [Sensor](../firmware/ink4fun/climate.h), [Lüftempfehlung](../src/lib/climate.ts), [Widget](../src/server/climate-tile.ts), [Vollbild](../src/server/air.ts) |
 | Versand | [API](../src/server/api.ts), [PocketBase-Transaktionen](../pb/pb_hooks/post.js), [Geräteabruf](../src/server/device.ts) |
 | Schutz | [Anmeldung](../src/server/security.ts), [Skriptfreigabe](../src/proxy.ts), [Bildaufträge](../src/server/image-work.ts), [Containerlimits](../compose.yaml) |

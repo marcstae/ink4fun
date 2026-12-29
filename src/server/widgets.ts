@@ -8,7 +8,7 @@ import {widgetPlan,type Fields,type Headline} from './sources.ts'
 import type {Slot} from './calendar.ts'
 import {monthGrid,monthText} from './moments.ts'
 import {line,paragraph,width,wrap,leading,type Face} from './typeset.ts'
-import {badge,date,header,rule} from './section.ts'
+import {badge,belowBadge,beside,date,header,rule} from './section.ts'
 import {weatherBox} from './weather.ts'
 import type {Room} from './room.ts'
 import {climateBox} from './climate-tile.ts'
@@ -30,9 +30,8 @@ function headline(news:Headline,w:number,h:number,now:number){
  if(w>500){
   const span=186
   const tag=paragraph(0,34,span,h-34,rest.length?topic:'',['reading','body','caption'])
-  const main=title(span+20,0,w-span-20,h-5,story)
-  if(main.fits&&tag.fits)return header('news',span,'SRF News',stamp)+tag.svg+
-   '<g transform="translate(0 '+Math.max(5,Math.floor((h-main.height+3)/2))+')">'+main.svg+'</g>'
+  const main=title(0,0,w-span-28,h-5,story)
+  if(main.fits&&tag.fits)return header('news',span,'SRF News',stamp)+tag.svg+beside(span+28,h,main)
  }
  const head=header('news',w,'SRF News',stamp)
  if(rest.length&&h>120){
@@ -56,20 +55,18 @@ function agenda(items:Slot[]|undefined,w:number,h:number,now:number){
  if(!items?.length){
   const text=items?'Keine anstehenden Termine':'Kalender nicht erreichbar'
   const wide=w>500
-  return header('agenda',wide?210:w,'Kalender',date(day))+
-   paragraph(wide?236:0,wide?29:38,wide?w-236:w,h-(wide?29:38),text,['reading','body']).svg+month(0)
+  return header('agenda',w,'Kalender',date(day))+
+   paragraph(0,38,w,h-38,text,wide?['title']:['lead','strong','body']).svg+month(0)
  }
  const columns=w>500?Math.min(3,items.length):1
  const span=Math.floor((w+24)/columns)-24
  // Each tile uses one treatment for all times and one font for all titles.
  const sample=items.slice(0,columns*Math.ceil(h/(leading.body+5)))
- const distinct=sample.slice(0,Math.ceil(h/50)).every((s,i)=>!i||s.day!==sample[i-1].day)
- const modes=w>500&&items.length<=columns?['stack']:
-  columns===1&&distinct?['header','stack']:['inline','stack']
- const compose=(face:'reading'|'body',mode:string)=>{
+ const modes=columns===1?['header','stack','inline']:items.length<=columns?['stack']:['inline','stack']
+ const compose=(face:Face,mode:string)=>{
   let svg='',index=0,bottom=0,complete=0
   const together=mode==='header',compact=together&&h<100
-  const timeFace=together?'caption':mode==='inline'?'label':'strong'
+  const timeFace=mode==='stack'?'strong':'label'
   const dateRoom=(s:Slot)=>span-30-(together?width(s.time,timeFace)+6:0)
   const dateFace=!compact&&sample.every(s=>width(s.day,'lead')<=dateRoom(s))?'lead':sample.every(s=>width(s.day,'strong')<=dateRoom(s))?'strong':'label'
   for(let i=0;i<columns&&index<items.length;i++){
@@ -79,7 +76,7 @@ function agenda(items:Slot[]|undefined,w:number,h:number,now:number){
    while(index<items.length){
     const slot=items[index]
     const newDay=slot.day!==lastDay
-    if(!newDay&&together)break
+    if(together&&(!newDay||width(slot.day,dateFace)>dateRoom(slot)))break
     const indent=width(slot.time,timeFace)+9
     const longest=Math.max(...slot.title.split(' ').map(word=>width(word,face)))
     const shared=columns===1||!newDay||items[index+1]?.day===slot.day
@@ -87,14 +84,15 @@ function agenda(items:Slot[]|undefined,w:number,h:number,now:number){
     const gap=newDay&&!compact?12:5
     const row=y+(y?gap:0)
     const timeY=row+(newDay?compact?27:30:0)
-    const top=timeY+(offset||together?0:21)
+    let top=timeY+(offset||together?0:21)
+    if(newDay&&(offset||together))top=row+belowBadge(slot.title,face,timeY-row)
     if(top+leading[face]-3>h)break
     const title=paragraph(x+offset,top,span-offset,h-top,slot.title,[face])
     if(y&&!title.fits)break
     if(newDay)svg+='<g transform="translate('+x+' '+row+')">'+badge('agenda')+
      line(30,6,dateRoom(slot),slot.day,dateFace)+'</g>'
-    svg+=together?line(x+span,row+6,span,slot.time,timeFace,'blue','end'):
-     line(x,timeY+(offset&&face==='reading'?3:0),span,slot.time,timeFace,'blue')
+    svg+=together?line(x+span,row+7,span,slot.time,timeFace,'blue','end'):
+     line(x,timeY+(offset&&leading[face]===23?3:0),span,slot.time,timeFace,'blue')
     svg+=title.svg
     y=top+title.height
     bottom=Math.max(bottom,y)
@@ -106,9 +104,10 @@ function agenda(items:Slot[]|undefined,w:number,h:number,now:number){
   }
   return {svg,count:index,complete,bottom}
  }
- let result=compose('reading',modes[0])
- for(const face of ['reading','body'] as const)for(const mode of modes){
-  if(result.complete===items.length||face==='reading'&&mode===modes[0])continue
+ const faces:Face[]=w<200?['lead','reading','strong','body']:['reading','body']
+ let result=compose(faces[0],modes[0])
+ for(const face of faces)for(const mode of modes){
+  if(result.complete===items.length||face===faces[0]&&mode===modes[0])continue
   const trial=compose(face,mode)
   if(trial.complete>result.complete||trial.complete===result.complete&&trial.count>result.count)result=trial
  }
@@ -122,11 +121,12 @@ function departures(board:NonNullable<Fields['departures']>,station:string,w:num
  const span=wide?Math.floor(w*.33):w
  const name=station.replace(/Bahnhof\b/g,'Bhf.')
  let svg=header('departures',span,compact?name:'Abfahrten',stand.slice(11))
- const place=paragraph(0,30,span,wide?42:44,name,['lead','strong','body'])
+ const place=paragraph(0,belowBadge(name),span,wide?42:44,name,['lead','strong','body'])
  if(!compact)svg+=place.svg
- const x=wide?span+18:0,room=w-x
+ const x=wide?span+28:0,room=w-x
+ if(wide)svg+=rule(x-14,3,1,h-6)
  let y=wide?4:compact?35:place.height+40
- if(!board.rows.length)return svg+line(x,y,room,'Keine Abfahrten')
+ if(!board.rows.length)return svg+line(x,wide?h/2-7:y,room,'Keine Abfahrten','lead')
  const rows=board.rows.slice(0,Math.ceil((h-y)/23)).map(row=>{
   const departure=swissTime(row.time)
   const days=dayIndex(departure.slice(0,10))-dayIndex(stand.slice(0,10))
@@ -143,7 +143,7 @@ function departures(board:NonNullable<Fields['departures']>,station:string,w:num
  for(const row of rows)if(width(row.route,routeFace)>room-left-1)row.route=row.service
  const destWidth=room-left-Math.max(...rows.map(r=>width(r.route,routeFace)))-8
  const inline=rows.every(r=>width(r.dest,'caption')<=destWidth)
- const destFace=rows.every(r=>width(r.dest,'body')<=(inline?destWidth:room))?'body':'caption'
+ const destFace=rows.every(r=>width(r.dest,'label')<=(inline?destWidth:room))?'label':'caption'
  for(const {when,delay,route,dest} of rows){
   if(y+(inline?15:35)>h)break
   svg+=line(x,y,time,when,'strong')+line(x+time+6,y,delayWidth,delay,'label','red')+
@@ -162,15 +162,18 @@ function tile(kind:Widget,w:number,h:number,d:Fields,s:Settings,now:number){
  if(kind==='departures'&&d.departures)return departures(d.departures,s.station,w,h)
  const metric=detailTile(kind,w,h,d,s,now)
  if(metric)return metric
- const note=kind==='avalanche'?'Bulletin auf slf.ch prüfen':kind==='ski'?'Kein aktueller Bericht':'Keine aktuellen Daten'
+ const note=kind==='avalanche'?'Bulletin auf slf.ch prüfen':kind==='ski'?'Kein aktueller Bericht':
+  kind==='garmin'||kind==='coros'?s.sportMode==='daily'?'Noch keine Tageswerte':s.sportMode==='activity'?'Keine Aktivität verfügbar':'Keine Sportdaten verfügbar':'Keine aktuellen Daten'
  const locations:Partial<Record<Widget,string>>={ski:s.resort.replace(/ Ag$/,' AG'),snow:s.snowStation,water:s.waterStation,avalanche:s.avalancheRegion,
   weather:s.location,departures:s.station}
  const label=locations[kind]
- const wide=w>500,x=wide?218:0,y=wide?4:w<200?43:32
- const name=paragraph(x,y,w-x,h-y-26,label||'',['title','lead','strong','body'])
+ const wide=w>500,y=w<200?42:32
+ const head=header(kind,w,kind==='apod'?'NASA':widgetTitles[kind])
+ if(wide&&label)return head+paragraph(0,y,292,h-y,label,['title','lead','strong','label']).svg+
+  beside(320,h,paragraph(0,0,w-320,h-5,note,['lead']))
+ const name=paragraph(0,y,w,h-y-26,label||'',['title','lead','strong','body'])
  const top=y+name.height+(label?8:0)
- return header(kind,wide?208:w,kind==='apod'?'NASA':widgetTitles[kind])+name.svg+
-  paragraph(x,top,w-x,h-top,note,['reading','body','caption']).svg
+ return head+name.svg+paragraph(0,top,w,h-top,note,['lead','strong','label']).svg
 }
 
 // Photographs need the full right column. The remaining places follow the chosen order.

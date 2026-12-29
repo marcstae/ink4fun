@@ -16,7 +16,7 @@ function handle(app,q,now){
    row.set('person',q.user);row.set('digest',q.session);row.set('expires',now+60*86400000)
    app.save(row);return ok()
  }
- const unit=command==='device'||command==='ack'
+ const unit=command==='device'||command==='ack'||command==='refreshSport'
  const login=unit?null:session()
  if(!unit&&!login)return fail(401,'Bitte erneut anmelden.')
  if(command==='logout'){app.delete(login);return ok()}
@@ -72,7 +72,7 @@ function handle(app,q,now){
   const id=card?card.id:(phase<4&&me===recipient?'welcome':'white')
   const settings=phase===4?self.getString('settings'):''
   const need=!!card&&q.cached!==id
-  return ok({phase,id,shown:card?card.getInt('shown'):0,packed:need?payload(card):'',settings,calendar:settings?self.getString('calendar'):'',indoor:indoor(),
+  return ok({phase,id,shown:card?card.getInt('shown'):0,packed:need?payload(card):'',settings,calendar:settings?self.getString('calendar'):'',sport:settings?self.getString('sport'):'',indoor:indoor(),
     next:next?next.getInt('due'):0,time:now,ack:self.getString('ack'),hash:self.getString('hash')})
  }
  if(command==='ack'){
@@ -102,7 +102,7 @@ function handle(app,q,now){
    const {ack,seen,power}=device(person(partner))
    return ok({me,phase,time:now,ready,entries,recipient:{ack,seen,power},indoor:indoor(),
     device:{...device(self),widgetsHidden:self.getBool('widgetsHidden')},batteryLog:self.getString('batteryLog'),
-    calendarSet:!!self.getString('calendar'),settings:JSON.parse(self.getString('settings')||'{}')})
+    calendarSet:!!self.getString('calendar'),sportSet:!!self.getString('sport'),settings:JSON.parse(self.getString('settings')||'{}')})
  }
  if(command==='picture'){
    const row=entry(q.id)
@@ -113,9 +113,17 @@ function handle(app,q,now){
  }
  if(command==='preview'){
    const card=current()
-   return ok({calendar:self.getString('calendar'),data:card?payload(card):'',me,indoor:indoor()})
+   return ok({calendar:self.getString('calendar'),sport:self.getString('sport'),data:card?payload(card):'',me,indoor:indoor()})
+ }
+ if(command==='sport'||command==='refreshSport'){
+   // A delayed token refresh must never restore a disconnected or replaced account.
+   if(command==='refreshSport'&&(!q.previous||q.previous!==self.getString('sport')))return conflict()
+   self.set('sport',q.sport)
+   app.save(self)
+   return ok()
  }
  if(command==='settings'){
+   if(me===recipient?q.settings.garmin:q.settings.coros)return fail(403,'Falsches Sportkonto.')
    if(q.previousPins){
      const saved=JSON.parse(self.getString('settings')||'{}')
      const pins=(saved.pinned||(saved.agenda?['agenda']:[])).filter(k=>saved[k]&&q.settings.order.includes(k))

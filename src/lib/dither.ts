@@ -7,8 +7,25 @@ const color=aitjcizeSpectra6Palette.map(p=>({...p,color:targets[p.name as keyof 
 const mono=aitjcizeSpectra6Palette.slice(0,2)
 const palette=new Map([...color,...mono].map(p=>[parseInt(p.color.slice(1),16),indices[p.name as keyof typeof indices]]))
 const exact=new Map(ink.map((hex,id)=>[parseInt(hex.slice(1),16),codes[id]+1]))
+// Flat skies can lock the Fan kernel into stripes. Only perturb uniform runs covering at least a quarter row.
+function softenBands(data:Uint8ClampedArray,width:number,fixed:Uint8Array){
+ let seed=42
+ for(let start=0,end=0;start<fixed.length;start=end){
+  const i=start*4,rgb=colorNumber(data,i)
+  end=start+1
+  while(end%width&&colorNumber(data,end*4)===rgb)end++
+  if(fixed[start]||end-start<width/4)continue
+  const amount=Math.min(12,data[i],data[i+1],data[i+2],255-Math.max(data[i],data[i+1],data[i+2]))
+  for(let j=i;j<end*4;j+=4){
+   seed=(Math.imul(seed,1664525)+1013904223)>>>0
+   const offset=(seed/0x80000000-1)*amount
+   data[j]+=offset;data[j+1]+=offset;data[j+2]+=offset
+  }
+ }
+}
 export async function dither(width:number,height:number,data:Uint8ClampedArray,mode:'photo'|'sticker'|'mono'='photo'){
- if(data.length!==width*height*4||width%2)throw new Error('Ungültiges Bildformat')
+ if(!Number.isInteger(width)||!Number.isInteger(height)||width<=0||height<=0||width%2||data.length!==width*height*4)
+  throw new Error('Ungültiges Bildformat')
  // Preserve the paper around drawings. Error diffusion otherwise adds coloured dots to near-white margins.
  const sticker=mode==='sticker',monochrome=mode==='mono'
  const fixed=new Uint8Array(width*height)
@@ -20,6 +37,7 @@ export async function dither(width:number,height:number,data:Uint8ClampedArray,m
    data[i]=data[i+1]=data[i+2]=255
   }else if(!monochrome)fixed[i/4]=exact.get(colorNumber(data,i))||0
  }
+ if(mode==='photo')softenBands(data,width,fixed)
  let result=data
  const canvas={width,height,getContext:()=>({
   getImageData:()=>({data,width,height}),
@@ -29,7 +47,7 @@ export async function dither(width:number,height:number,data:Uint8ClampedArray,m
   colorMatching:sticker?'rgb':'lab',
   toneMapping:monochrome?undefined:sticker?{mode:'contrast',saturation:.245,contrast:.17,exposure:-.1}:
    {mode:'contrast',saturation:.17,contrast:.15,exposure:-.06},
-  ditheringType:'errorDiffusion',errorDiffusionMatrix:'floydSteinberg',serpentine:true,processingEngine:'js',adjustmentEngine:'js'})
+  ditheringType:'errorDiffusion',errorDiffusionMatrix:monochrome?'floydSteinberg':'fan',serpentine:true,processingEngine:'js',adjustmentEngine:'js'})
  const out=new Uint8Array(width*height/2)
  for(let i=0;i<result.length;i+=4){
   const v=palette.get(colorNumber(result,i))

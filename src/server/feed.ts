@@ -1,6 +1,9 @@
 export async function bytes(url:string,limit=600000){
  const res=await fetch(url,{redirect:'error',cache:'no-store',signal:AbortSignal.timeout(5000),
    headers:{'User-Agent':'ink4fun/1.0 (personal e-paper display)'}})
+ return readBytes(res,limit)
+}
+export async function readBytes(res:Response,limit:number){
  if(!res.ok||!res.body)throw new Error('Quelle nicht verfügbar')
  const chunks=[];let size=0
  const reader=res.body.getReader()
@@ -18,6 +21,9 @@ export const plain=(text:string,limit=250)=>text.replace(/<!\[CDATA\[([\s\S]*?)\
 const cache=new Map<string,{value?:unknown;expiry:number;until:number;inflight?:Promise<void>}>()
 export function clearCalendars(){
  for(const key of cache.keys())if(key.startsWith('agenda:'))cache.delete(key)
+}
+export function clearSport(provider:string){
+ for(const key of cache.keys())if(key.startsWith(provider+':'))cache.delete(key)
 }
 export async function cached<T>(key:string,now:number,minutes:number,keep:number,fn:()=>Promise<T>,wait:boolean|'refresh'|'background'=true):Promise<T|undefined>{
  const item=cache.get(key)||{expiry:0,until:0}

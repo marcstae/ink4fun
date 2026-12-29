@@ -80,8 +80,8 @@ export default function Paper({sheet,image,size,color,tool,first,guide,pencil,se
  const notes=dragNote?sheet.texts.map(n=>n.id===dragNote.id?dragNote:n):sheet.texts
  useLayoutEffect(()=>{
   const ctx=context(texts.current!)
-  ctx.clearRect(0,0,800,480);drawText(ctx,notes)
- },[sheet.texts,dragNote,fontReady])
+  ctx.clearRect(0,0,800,480);drawText(ctx,notes,!!sheet.base?.photo)
+ },[sheet.texts,sheet.base?.photo,dragNote,fontReady])
  function local(p:Point):Point{
   const r=area.current!.getBoundingClientRect()
   return [(p[0]-r.left-left)/unit,(p[1]-r.top-top)/unit,p[2]]

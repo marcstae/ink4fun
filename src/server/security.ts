@@ -1,7 +1,7 @@
 import {readFileSync} from 'node:fs'
 import path from 'node:path'
 import {createHash, createHmac, scrypt, timingSafeEqual, randomBytes, createCipheriv,createDecipheriv} from 'node:crypto'
-import {sender,recipient,isPerson,defaults,widgets,symbols,cantons,widgetLimit,validDay,validFuel,required,incomplete,type Person,type Settings,type Widget} from '../lib/model.ts'
+import {sender,recipient,isPerson,defaults,widgets,symbols,sportModes,cantons,widgetLimit,validDay,validFuel,required,incomplete,type Person,type Settings,type Widget} from '../lib/model.ts'
 import type {PocketID} from './pocketid.ts'
 type UserConfig={salt:string;password:string;device:string}
 type ServerConfig={internal:string;proofKey:string;calendarKey:string;sharedCalendar?:string;users:Record<Person,UserConfig>;pocketId?:PocketID}
@@ -97,17 +97,19 @@ export async function createSession(user:Person){
  await rpc('login',{user,session:sha(token)})
  return token
 }
-export function lockCalendar(value:string){
+export function lockCalendar(value:string,context=''){
  if(!value)return ''
  const iv=randomBytes(12)
  const enc=createCipheriv('aes-256-gcm',Buffer.from(config().calendarKey,'hex'),iv)
+ if(context)enc.setAAD(Buffer.from(context))
  const out=Buffer.concat([enc.update(value,'utf8'),enc.final()])
  return Buffer.concat([iv,enc.getAuthTag(),out]).toString('base64')
 }
-export function unlockCalendar(value:string){
+export function unlockCalendar(value:string,context=''){
  if(!value)return ''
  const all=Buffer.from(value,'base64')
  const dec=createDecipheriv('aes-256-gcm',Buffer.from(config().calendarKey,'hex'),all.subarray(0,12))
+ if(context)dec.setAAD(Buffer.from(context))
  dec.setAuthTag(all.subarray(12,28))
  return Buffer.concat([dec.update(all.subarray(28)),dec.final()]).toString()
 }
@@ -128,6 +130,7 @@ export function settingsOf(input:unknown):Settings{
  const retired=(k:string)=>k==='waste'||k==='warnings'
  check(['full','bottom','both','right'].includes(s.layout))
  check(s.calendarSource==='personal'||s.calendarSource==='shared')
+ check(typeof s.sportMode==='string'&&Object.hasOwn(sportModes,s.sportMode))
  check([...widgets.map(k=>s[k]),s.busy,s.smart,s.climateCoach].every(v=>typeof v==='boolean'))
  check(Number.isFinite(s.latitude)&&Math.abs(s.latitude)<=90&&Number.isFinite(s.longitude)&&Math.abs(s.longitude)<=180)
  check(typeof s.location==='string'&&s.location.length<=60&&!!s.location.trim())
@@ -159,7 +162,7 @@ export function settingsOf(input:unknown):Settings{
  const key=incomplete(s)
  check(!key,key&&required[key]![1])
  const normalized=Object.fromEntries(Object.keys(defaults).map(k=>[k,s[k as keyof Settings]])) as unknown as Settings
- check(JSON.stringify(normalized).length<=2400,'Die Bezeichnungen sind zu lang. Bitte den Namen des Countdowns kürzen.')
+ check(JSON.stringify(normalized).length<=2600,'Die Bezeichnungen sind zu lang. Bitte den Namen des Countdowns kürzen.')
  return normalized
 }
 export async function json(req:Request,max=8192):Promise<Record<string,unknown>>{

@@ -19,7 +19,7 @@ export default function NoteEditor({initial,sheet,image,close,apply}:{initial:No
   const ink=surface()
   drawLines(ink,sheet.lines)
   const c=context(canvas);c.drawImage(ink,0,0,800,480)
-  drawText(c,[...others,note])
+  drawText(c,[...others,note],!!sheet.base?.photo)
  },[note,sheet,image])
  const submit=()=>{if(valid)apply([...others,note])}
  return <Dialog title={edit?'Text ändern':'Text einfügen'} close={close}>

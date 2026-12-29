@@ -93,8 +93,9 @@ export function drawLines(canvas:HTMLCanvasElement,lines:Stroke[]){
  ctx.clearRect(0,0,800,480)
  for(const s of lines)stroke(ctx,s)
 }
-export function noteFont(n:Note){
- return (n.serif?'500 ':'700 ')+n.size+'px '+(n.serif?'"Lora",serif':'"Nunito Sans Variable",sans-serif')
+export function noteFont(n:Note,photo=false){
+ const weight=n.serif?(photo?600:500):photo?(n.size<26?760:820):700
+ return weight+' '+n.size+'px '+(n.serif?'"Lora",serif':'"Nunito Sans Variable",sans-serif')
 }
 export function textRows(n:Note,ctx:CanvasRenderingContext2D){
  ctx.font=noteFont(n)
@@ -123,12 +124,21 @@ export function positionNote(n:Note,ctx:CanvasRenderingContext2D){
  const h=noteHeight({...n,width},ctx)
  return {...n,width,x:clamp(n.x,4,796-width),y:clamp(n.y,4,Math.max(4,476-h))}
 }
-export function drawText(ctx:CanvasRenderingContext2D,notes:Note[]){
+export function drawText(ctx:CanvasRenderingContext2D,notes:Note[],photo=false){
+ const scale=ctx.getTransform().a
+ const snap=(n:number)=>photo?Math.round(n*scale)/scale:n
  for(const n of notes){
+  // Wrap with the original metrics so a heavier cut never pushes a saved line off the page.
   const rows=textRows(n,ctx)
+  ctx.save()
   ctx.fillStyle=ink[n.color];ctx.textBaseline='alphabetic';ctx.textAlign=n.align
   const x=n.x+(n.align==='left'?0:n.align==='center'?n.width/2:n.width)
-  rows.forEach((row,i)=>ctx.fillText(row,x,n.y+n.size*(.96+i*1.26)))
+  if(photo){
+   ctx.font=noteFont(n,true)
+   ctx.letterSpacing=n.size*.014+'px'
+  }
+  rows.forEach((row,i)=>ctx.fillText(row,snap(x),snap(n.y+n.size*(.96+i*1.26)),photo?n.width:undefined))
+  ctx.restore()
  }
 }
 export function paintPreview(canvas:HTMLCanvasElement,bytes:Uint8Array,paper=true){
@@ -136,5 +146,5 @@ export function paintPreview(canvas:HTMLCanvasElement,bytes:Uint8Array,paper=tru
  context(canvas).putImageData(new ImageData(unpack(bytes,paper),800,480),0,0)
 }
 export async function loadFonts(){
- await Promise.all([document.fonts.load('500 32px "Lora"'),document.fonts.load('700 32px "Nunito Sans Variable"')])
+ await Promise.all([document.fonts.load('500 32px "Lora"'),document.fonts.load('600 32px "Lora"'),document.fonts.load('700 32px "Nunito Sans Variable"')])
 }

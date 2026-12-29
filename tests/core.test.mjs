@@ -7,11 +7,12 @@ import {assetPath,place,preview,greeting,paint} from '../src/server/render.ts'
 import {widgetMarkup} from '../src/server/widgets.ts'
 import {settingsOf,verifyOrigin} from '../src/server/security.ts'
 import {newsFrom,weatherFrom} from '../src/server/sources.ts'
-import {sizeOf,fitView,framePose,heartView} from '../src/lib/drawing.ts'
+import {drawText,sizeOf,fitView,framePose,heartView} from '../src/lib/drawing.ts'
 import {nextCheck} from '../src/server/device.ts'
 import {existsSync} from 'node:fs'
 import QRCode from 'qrcode'
-import {line,width} from '../src/server/typeset.ts'
+import {line,width,wrap} from '../src/server/typeset.ts'
+import {header} from '../src/server/section.ts'
 
 test('a migrated PWA accepts only matching origin and host on either configured site',t=>{
  const saved={LOVE_ORIGIN:process.env.LOVE_ORIGIN,LOVE_PREVIOUS_ORIGIN:process.env.LOVE_PREVIOUS_ORIGIN}
@@ -93,6 +94,35 @@ test('no clipping or re-dithering for received line work in any layout',()=>{
   assert.equal(block(pack,w)[0],0x23)
  }
 })
+test('photo text uses only the selected ink and keeps existing line breaks on the native pixel grid',()=>{
+ const fills=[]
+ const ctx={save(){},restore(){},getTransform:()=>({a:.75}),measureText:s=>({width:12*s.length}),
+  fillText(text,x,y,max){fills.push({text,x,y,max,color:this.fillStyle,font:this.font})}}
+ const notes=ink.map((_,color)=>({text:'Ä Ö',color,size:36,width:35,x:10,y:10,align:'left'}))
+ drawText(ctx,notes)
+ const normal=fills.splice(0)
+ drawText(ctx,notes,true)
+ assert.deepEqual(fills.map(f=>[f.text,f.color]),normal.map(f=>[f.text,f.color]))
+ assert.ok(fills.every(f=>Number.isInteger(f.x*.75)&&Number.isInteger(f.y*.75)&&f.max===35&&f.font.startsWith('820 ')))
+ assert.ok(normal.every(f=>f.font.startsWith('700 ')))
+})
+test('Fan colour rasters, independent monochrome pass and invalid dimensions',async()=>{
+ const data=Uint8ClampedArray.from({length:16*4*4},(_,i)=>i%4===3?255:((i>>2)*[17,7,11][i%4]+41)%256)
+ for(const [mode,expected] of [
+  ['photo','0000353331313555555166262222666555355351513060662616321320101515'],
+  ['sticker','0003033533231555551562622222666555555535151000606362321231655651'],
+  ['mono','0001010101111011111101011101101000101110111000010101010111011111']
+ ])assert.equal(Buffer.from(await dither(16,4,data.slice(),mode)).toString('hex'),expected)
+ for(const [w,h,n] of [[0,1,0],[2,0,0],[-2,-1,8],[2,.5,4],[3,1,12],[2,1,7]])
+  await assert.rejects(dither(w,h,new Uint8ClampedArray(n)),/Bildformat/)
+})
+test('a flat blue sky has no regular two-pixel stripes and does not flicker between exports',async()=>{
+ const data=new Uint8ClampedArray(160*90*4)
+ for(let i=0;i<data.length;i+=4)data.set([152,177,211,255],i)
+ const frame=await dither(160,90,data.slice())
+ assert.deepEqual(await dither(160,90,data),frame)
+ assert.ok(frame.filter((pair,i)=>pair===frame[i-1]).length<frame.length*.75)
+})
 test('EPD Optimize preserves white margins, greeting and all template paths',async()=>{
  const white=await dither(80,48,new Uint8ClampedArray(80*48*4).fill(254))
  assert.ok(white.every(b=>b===0x11))
@@ -100,6 +130,7 @@ test('EPD Optimize preserves white margins, greeting and all template paths',asy
  for(let i=0;i<80*48;i++)raster.set([...ink[i%6].slice(1).match(/../g).map(v=>parseInt(v,16)),255],i*4)
  const original=raster.slice()
  assert.deepEqual(unpack(await dither(80,48,raster,'sticker'),false),original)
+ assert.deepEqual(unpack(await dither(80,48,original.slice()),false),original)
  assert.ok(stickerCatalog.length>=24)
  for(const item of stickerCatalog)assert.ok(existsSync(assetPath(item.id)))
  assert.throws(()=>assetPath('../server.json'))
@@ -115,6 +146,17 @@ test('EPD Optimize preserves white margins, greeting and all template paths',asy
   assert.equal(code,black?0:1)
  }
  assert.ok((await preview(packed)).length>5000)
+})
+test('bottom captions stay beside their heading and the final short word has company',()=>{
+ const compact=header('trip',276,'Baden','AG')
+ assert.match(compact,/<title>AG<\/title>/)
+ for(const span of [576,776])assert.equal(header('trip',span,'Baden','AG'),compact)
+ for(const face of ['lead','body','label']){
+  const max=width('Heute mit uns an den',face)
+  const rows=wrap('Heute mit uns an den See',max,face)
+  assert.deepEqual(rows,['Heute mit uns','an den See'])
+  assert.ok(rows.every(s=>width(s,face)<=max))
+ }
 })
 test('pixel fonts retain accents and integer placement without compression or stray ink',async()=>{
  const label='Vervollständige',size=width(label,'title')

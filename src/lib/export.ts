@@ -13,7 +13,7 @@ export async function exportPng(sheet:Sheet,img?:HTMLImageElement){
   drawStickers(ctx,sheet.stickers)
   drawLines(layer,sheet.lines)
   ctx.drawImage(layer,0,0,800,480)
-  drawText(ctx,sheet.texts)
+  drawText(ctx,sheet.texts,!!sheet.base?.photo)
   const blob=await new Promise<Blob|null>(resolve=>canvas.toBlob(resolve,'image/png'))
   if(!blob?.size)throw new Error('Die PNG-Datei konnte nicht erstellt werden.')
   return new File([blob],'ink4fun.png',{type:'image/png'})
@@ -62,7 +62,12 @@ export async function exportCard(sheet:Sheet,img?:HTMLImageElement){
   const canvas=surface(w)
   drawLines(canvas,sheet.lines)
   const ctx=context(canvas)
-  drawText(ctx,sheet.texts)
+  if(sheet.lines.length&&sheet.texts.length){
+   // Keep antialiased letter edges from mixing with a pen stroke underneath.
+   applyInk(block(pack,w),ctx.getImageData(0,0,w,canvas.height).data)
+   ctx.clearRect(0,0,800,480)
+  }
+  drawText(ctx,sheet.texts,!!base?.photo)
   applyInk(block(pack,w),ctx.getImageData(0,0,w,canvas.height).data)
  }
  return pack

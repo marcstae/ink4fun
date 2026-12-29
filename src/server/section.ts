@@ -1,5 +1,5 @@
 import type {Widget} from '../lib/model.ts'
-import {line,width,type Ink} from './typeset.ts'
+import {bounds,line,width,type Face,type Ink} from './typeset.ts'
 
 // 20 native pixels inside a 24 px badge. Two-pixel strokes centred on integer coordinates.
 const marks:Record<Widget,string>={
@@ -20,22 +20,36 @@ const marks:Record<Widget,string>={
  avalanche:'M1 17L8 3L12 11L15 7L19 17Z M5 10L8 12L10 10',
  water:'M2 16q3 3 6 0t6 0t5 0 M10 2Q2 13 10 13Q18 13 10 2Z',
  climate:'M1 9L10 2L19 9 M4 8V18H16V8 M10 8v6 M8 13h4',
+ garmin:'M1 10H5L8 2L12 18L15 10H19',
+ coros:'M8 2H12M10 2V5M15 7L17 5M10 8V12L13 14M10 5a7 7 0 1 0 0 14a7 7 0 0 0 0-14Z',
 }
 const accents:Partial<Record<Widget,Ink>>={
  agenda:'red',news:'red',countdown:'red',votes:'red',avalanche:'red',
- weather:'blue',departures:'blue',apod:'blue',water:'blue',snow:'blue'
+ weather:'blue',departures:'blue',apod:'blue',water:'blue',snow:'blue',garmin:'blue',coros:'red'
 }
 export function badge(k:Widget){
  const style=k==='votes'?'fill="white"':'fill="none" stroke="white" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"'
  return '<rect width="24" height="24" rx="5" fill="'+(accents[k]||'lime')+'"/>'+
   '<path transform="translate(2 2)" d="'+marks[k]+'" '+style+'/>'
 }
+// Keep two clear rows between the 24 px icon and the highest accent.
+export function belowBadge(text:string,face:Face='lead',top=30){
+ return Math.max(top,26+bounds(text,face).above)
+}
 export function header(k:Widget,w:number,title:string,stamp=''){
- const tagFace=width(title,'label')+width(stamp,'body')<=w-37?'body':'caption'
+ const tagFace=width(title,'label')+width(stamp,'label')<=w-37?'label':'caption'
  const tag=width(stamp,tagFace)
  const room=w-30-(tag?tag+7:0)
  const face=width(title,'lead')<=room?'lead':width(title,'strong')<=room?'strong':'label'
- return badge(k)+line(30,6,room,title,face)+line(w,6,tag,stamp,tagFace,'black','end')
+ const end=w<200?w:Math.min(w,30+width(title,face)+14+tag)
+ return badge(k)+line(30,Math.max(6,bounds(title,face).above),room,title,face)+line(end,7,tag,stamp,tagFace,'black','end')
+}
+export function at(x:number,y:number,svg:string){
+ return '<g transform="translate('+Math.round(x)+' '+Math.round(y)+')">'+svg+'</g>'
+}
+// The secondary column belongs to the value, even when only one line is available.
+export function beside(x:number,h:number,block:{height:number;svg:string;above?:number}){
+ return rule(x-14,3,1,h-6)+at(x,Math.max(5,block.above??0,(h-block.height+4)/2),block.svg)
 }
 export function rule(x:number,y:number,w:number,h=1){
  return '<path stroke="black" stroke-dasharray="1 2" d="M'+(x+.5)+' '+(y+.5)+(w===1?'v'+h:'h'+w)+'"/>'

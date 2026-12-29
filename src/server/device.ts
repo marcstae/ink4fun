@@ -5,7 +5,7 @@ import {displayFrame} from './widgets.ts'
 import {readRoom,type Room} from './room.ts'
 import {airReceipt,airFrame,airRemaining,airConfirmed,cardConfirmed,roomAfterAir} from './air.ts'
 
-type Delivery={phase:number;id:string;shown:number;packed:string;settings:string;calendar:string;next:number;time:number;ack:string;hash:string;indoor:Room['indoor']}
+type Delivery={phase:number;id:string;shown:number;packed:string;settings:string;calendar:string;sport:string;next:number;time:number;ack:string;hash:string;indoor:Room['indoor']}
 const frames=new Map<Person,{id:string;pack:Uint8Array}>()
 export function nextCheck(time:number,scheduled:number,battery=true) {
  const wall=swissTime(time)
@@ -72,7 +72,7 @@ export async function device(req:Request){
  }
  if(id==='welcome')return respond(await welcome(),'full')
  const config=row.phase===4&&row.settings?storedSettings(JSON.parse(row.settings)):defaults
- const room={me:user,indoor:row.indoor}
+ const room={me:user,indoor:row.indoor,sport:row.sport}
  const ready=!widgetsHidden&&!wait&&(power==='usb'||(power==='live'||power==='battery')&&battery>=20)
  const air=await airFrame(room,config,row,ready?req.headers.get('X-Air')||'':'',visible)
  if(air)return respond(air,'air')
