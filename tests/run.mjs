@@ -37,6 +37,7 @@ async function testSuite(n,web){
    await run('tests/flow.mjs')
    await run('tests/gestures.mjs')
    for(const ENGINE of ['chromium','webkit']){
+    await run('tests/photos.mjs',{ENGINE})
     await run('tests/browser.mjs',{ENGINE})
     await run('tests/studio.mjs',{ENGINE})
     await run('tests/widget-ui.mjs',{ENGINE})

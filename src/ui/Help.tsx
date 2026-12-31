@@ -42,8 +42,8 @@ function Guide({partner}:{partner:string}){
      <span className="sticker-frame"><img src="/otter.webp" width="90" height="54" alt=""/></span>
      <span className="text-frame">Für dich</span>
     </div>
-    <p><ImagePlus/>«Foto hinzufügen» legt ein Bild unter die Zeichnung. Mit «Sticker hochladen» teilst du eine Vorlage mit {partner}. Den Hintergrund kannst du entfernen.</p>
-    <p><Sticker/>Ziehe am runden Griff, um den Sticker zu vergrössern. Mit + fügst du weitere ein.</p>
+    <p><ImagePlus/>Mit + fügst du weitere Fotos ein. Tippe ein Foto an oder wechsle mit dem Ebenensymbol. Mit zwei Fingern änderst du die Grösse. Unter «Foto zuschneiden» kannst du den Ausschnitt jederzeit ändern oder mit «Ganzes Foto» zurücksetzen.</p>
+    <p><Sticker/>Mit «Sticker hochladen» teilst du eine Vorlage mit {partner}. Den Hintergrund kannst du entfernen. Ziehe am runden Griff, um den Sticker zu vergrössern. Mit + fügst du weitere ein.</p>
     <p><Type/>Tippe auf den Text, um ihn zu ändern. Verschiebe ihn am Rahmen. Am rechten Rand änderst du die Breite.</p>
    </Topic>
    <Topic icon={CalendarClock} title="Senden und planen">

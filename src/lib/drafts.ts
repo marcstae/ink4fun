@@ -1,4 +1,4 @@
-import type {Sheet} from './drawing.ts'
+import type {Pose,Sheet} from './drawing.ts'
 import type {Person} from './model.ts'
 import {uid} from './client.ts'
 
@@ -47,7 +47,13 @@ export const loadDraft=(key:string)=>connected<Draft|undefined>(db=>{
   const r=store.get(key)
   r.onsuccess=()=>{
    const draft=r.result as Draft|undefined
-   if(draft)draft.sheet.stickers??=[]
+   if(draft){
+    const sheet=draft.sheet as Sheet&{base?:{id?:string;photo?:ArrayBuffer|Blob;pose?:Pose}}
+    const source=sheet.base?.photo??sheet.base?.id
+    sheet.pictures??=source?[{source,pose:sheet.base?.pose}]:[]
+    delete sheet.base
+    sheet.stickers??=[]
+   }
    resolve(draft)
   }
   r.onerror=()=>reject(r.error)

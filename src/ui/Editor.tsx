@@ -1,17 +1,18 @@
 import {useCallback,useEffect,useRef,useState,type RefObject} from 'react'
-import {ArrowLeft,ArrowRight,Sticker,Layers,ZoomIn,ZoomOut,Brush,CalendarClock,Check,ChevronDown,ChevronUp,Ellipsis,Expand,Eye,Eraser,GalleryVerticalEnd,Hand,Heart,Highlighter,ImagePlus,Image as ImageIcon,LoaderCircle,Minimize2,PenLine,Plus,Redo2,RotateCw,Send,SlidersHorizontal,SquarePen,Trash2,Type,Undo2,ArrowDown,ArrowUp,Download} from 'lucide-react'
+import {ArrowLeft,ArrowRight,Sticker,Layers,ZoomIn,ZoomOut,Brush,CalendarClock,Check,Crop,Ellipsis,Expand,Eye,Eraser,GalleryVerticalEnd,Hand,Heart,Highlighter,ImagePlus,Image as ImageIcon,LoaderCircle,Minimize2,PenLine,Plus,Redo2,RotateCw,Send,SlidersHorizontal,SquarePen,Trash2,Type,Undo2,ArrowDown,ArrowUp,Download} from 'lucide-react'
 import {recipient,nameOf,other,giftId,isBuiltIn,stickerCatalog,fallbackCategory,type Account,type Entry} from '../lib/model.ts'
 import {base64,call,imageUrl,message,uid} from '../lib/client.ts'
 import {ink} from '../lib/panel.ts'
 import {loadDraft,saveDraft,initial,draftKey,type Draft} from '../lib/drafts.ts'
-import {importPhoto,photoTypes} from '../lib/photo.ts'
-import {context,empty,fitPose,framePose,loadFonts,positionNote,surface,type Pose,type Sheet,type Note,type Tool,type Stroke} from '../lib/drawing.ts'
+import {importPhoto,nativeImage,photoTypes} from '../lib/photo.ts'
+import {context,empty,fitPose,framePose,loadFonts,movePicture,positionNote,surface,type Images,type Picture,type Pose,type Sheet,type Note,type Tool} from '../lib/drawing.ts'
 import {exportCard} from '../lib/export.ts'
 import {loadSticker,addSticker,positionSticker,replaceSticker} from '../lib/stickers.ts'
 import {StickerGrid} from './Collection.tsx'
 import {StickerForm,type StickerDetails} from './StickerForm.tsx'
 import SaveCard from './SaveCard.tsx'
 import Paper from './Paper.tsx'
+import PhotoCrop from './PhotoCrop.tsx'
 import NoteEditor from './NoteEditor.tsx'
 import {CardView,Dialog,IconButton,Palette,Schedule} from './common.tsx'
 
@@ -21,7 +22,7 @@ const pens=[
  {id:'marker',label:'Filzstift',icon:Highlighter},
  {id:'erase',label:'Radierer',icon:Eraser}
 ] as const
-type Mode='stickers'|'preview'|'schedule'|'share'|'menu'|'clear'|'options'|'pens'|'download'
+type Mode='stickers'|'crop'|'preview'|'schedule'|'share'|'menu'|'clear'|'options'|'pens'|'download'
 interface Props{
  account:Account;edit?:Entry;focus:boolean;setFocus:(value:boolean)=>void
  touched:RefObject<boolean>;unsafe:(value:boolean)=>void
@@ -66,7 +67,13 @@ function Studio({start,storageKey,failed,account,edit,focus,setFocus,touched,uns
  const [guide,setGuide]=useState(first)
  const [pencil,setPencil]=useState(false)
  const [left,setLeft]=useState(false)
- const [image,setImage]=useState<HTMLImageElement>()
+ const {pictures}=sheet
+ const [images,setImages]=useState<Images>(()=>new Map())
+ const [activePhoto,selectPhoto]=useState(Math.max(0,pictures.length-1))
+ const [sliding,slide]=useState<{picture:Picture;scale:number}>()
+ const photoIndex=Math.min(activePhoto,pictures.length-1)
+ const picture=pictures[photoIndex],image=images.get(picture?.source)
+ const ready=pictures.every(p=>images.has(p.source))
  const [missing,setMissing]=useState(false)
  const [attempt,reload]=useState(0)
  const [text,setText]=useState<Note>()
@@ -77,24 +84,27 @@ function Studio({start,storageKey,failed,account,edit,focus,setFocus,touched,uns
  const [category,setCategory]=useState(fallbackCategory)
  const [packed,setPacked]=useState<Uint8Array>()
  const file=useRef<HTMLInputElement>(null)
- const id=sheet.base?.id,photo=sheet.base?.photo
+ const replace=useRef(false)
+ const id=pictures[0]?.source
  const pen=pens.find(p=>p.id===tool)
  const size=pen?sizes[pen.id]:7
- const canSend=(!sheet.base||!!image)&&!busy&&(opening?hasInk:!!sheet.base||hasInk||!!sheet.texts.length||!!sheet.stickers.length)
- const title=first?'Die beiden Otter':edit?.title||sheet.texts[0]?.text.trim().split('\n')[0].slice(0,64)||stickerCatalog.find(m=>m.id===id)?.title||entries.find(e=>e.id===id)?.title||sheet.stickers[0]?.title||(photo?'Foto':'Zeichnung')
+ const canSend=ready&&!busy&&(opening?hasInk:!!pictures.length||hasInk||!!sheet.texts.length||!!sheet.stickers.length)
+ const title=first?'Die beiden Otter':edit?.title||sheet.texts[0]?.text.trim().split('\n')[0].slice(0,64)||stickerCatalog.find(m=>m.id===id)?.title||entries.find(e=>e.id===id)?.title||sheet.stickers[0]?.title||(pictures.length?'Foto':'Zeichnung')
  useEffect(()=>{
   try{setPencil(localStorage.getItem('pencil-'+me)==='1');setLeft(localStorage.getItem('left-'+me)==='1')}catch{}
   void loadFonts().catch(()=>setError('Schrift lädt nicht. Bitte die Seite nochmals öffnen.'))
  },[me])
  useEffect(()=>{
+  setMissing(false)
+  const sources=new Set(pictures.map(p=>p.source))
+  if(ready&&images.size===sources.size)return
   let alive=true
-  setImage(undefined);setMissing(false)
-  if(!id&&!photo)return
-  const src=photo?URL.createObjectURL(photo instanceof Blob?photo:new Blob([photo],{type:'image/jpeg'})):imageUrl(id!,isBuiltIn(id!)?'original':'preview')
-  const img=new Image();img.src=src
-  img.decode().then(()=>{if(alive)setImage(img)}).catch(()=>{if(alive)setMissing(true)})
-  return ()=>{alive=false;if(photo)URL.revokeObjectURL(src)}
- },[id,photo,attempt])
+  Promise.all([...sources].map(async source=>{
+   const src=typeof source==='string'?imageUrl(source,isBuiltIn(source)?'original':'preview'):source
+   return [source,images.get(source)??await nativeImage(src)] as const
+  })).then(entries=>{if(alive)setImages(new Map(entries))},()=>{if(alive)setMissing(true)})
+  return ()=>{alive=false}
+ },[pictures,images,ready,attempt])
  useEffect(()=>{
   unsafe(storageError)
   return ()=>unsafe(false)
@@ -108,9 +118,13 @@ function Studio({start,storageKey,failed,account,edit,focus,setFocus,touched,uns
    if(!unread.current)return
    unread.current=false
    if(stored){
-    const {base,lines,texts,stickers}=newest.current.sheet
+    const {pictures,lines,texts,stickers}=newest.current.sheet
     undoList.current=[stored];redoList.current=[]
-    newest.current=initial({base:base||stored.base,lines:[...stored.lines,...lines],texts:[...stored.texts,...texts],stickers:[...stored.stickers,...stickers]})
+    newest.current=initial({
+     pictures:[...stored.pictures,...pictures.filter(p=>typeof p.source!=='string')],
+     lines:[...stored.lines,...lines],texts:[...stored.texts,...texts],stickers:[...stored.stickers,...stickers]
+    })
+    selectPhoto(index=>index+stored.pictures.length)
     setDraft(newest.current);setPacked(undefined)
    }
   }
@@ -135,7 +149,7 @@ function Studio({start,storageKey,failed,account,edit,focus,setFocus,touched,uns
   const next=stack.current.pop()
   if(!next)return
   ;(redo?undoList:redoList).current.push(sheet)
-  if(!next.base&&tool==='photo'||!next.stickers.length&&tool==='sticker')setTool('fine')
+  if(!next.pictures.length&&tool==='photo'||!next.stickers.length&&tool==='sticker')setTool('fine')
   put(next)
  },[sheet,put,tool])
  function changeColor(n:number){
@@ -153,19 +167,35 @@ function Studio({start,storageKey,failed,account,edit,focus,setFocus,touched,uns
  }
  function pose(next:Pose,fill=false){
   if(!image)return
-  commit({...sheet,base:{...sheet.base,pose:framePose(image,next,fill).pose}})
+  commit({...sheet,pictures:movePicture(pictures,photoIndex,framePose(image,next,fill).pose)})
  }
- const pos=sheet.base?.pose||fitPose
+ const pos=picture?.pose||fitPose
+ // React's onChange fires throughout a drag. The native change saves once on release.
+ const scale=tool==='photo'&&sliding?.picture===picture?sliding?.scale:undefined
+ const canvasSheet=scale===undefined?sheet:{...sheet,pictures:movePicture(pictures,photoIndex,{...pos,scale})}
  function nudge(dx:number,dy:number){pose({...pos,x:pos.x+dx,y:pos.y+dy})}
- async function addPhoto(chosen?:File){
+ function choosePhoto(replaceCurrent=false){
+  replace.current=replaceCurrent
+  file.current?.click()
+ }
+ async function addPhoto(chosen?:File,replaceCurrent=false){
   if(!chosen||opening||locked.current)return
   try{
    locked.current=true;setBusy(true);setError('')
-   const bytes=await importPhoto(chosen)
+   const source=await importPhoto(chosen)
+   const next=[...pictures]
+   const index=replaceCurrent&&picture?photoIndex:pictures.length
+   if(index===pictures.length)next.push({source,pose:index?{...fitPose,x:pos.x<=400?600:200,scale:.5}:undefined})
+   else next[index]={source,pose:next.length>1?{...pos,turn:0,crop:undefined}:undefined}
    locked.current=false
-   commit({...sheet,base:{photo:bytes}})
+   commit({...sheet,pictures:next});selectPhoto(index)
    setTool('photo');setMode(undefined)
   }catch(e){setError(message(e))}finally{locked.current=false;setBusy(false);if(file.current)file.current.value=''}
+ }
+ function removePhoto(){
+  const next=pictures.filter((_,i)=>i!==photoIndex)
+  commit({...sheet,pictures:next})
+  if(!next.length)setTool('fine')
  }
  async function insertSticker(item:{id:string;title:string}){
   if(locked.current)return
@@ -192,7 +222,7 @@ function Studio({start,storageKey,failed,account,edit,focus,setFocus,touched,uns
   if(!canSend||locked.current)return
   locked.current=true;setBusy(true);setError('')
   try{
-   const bytes=packed||await exportCard(sheet,image)
+   const bytes=packed||await exportCard(sheet,images)
    setPacked(bytes)
    if(action==='preview'){setMode('preview');return}
    if(edit){
@@ -220,6 +250,7 @@ function Studio({start,storageKey,failed,account,edit,focus,setFocus,touched,uns
    if(current&&!e.repeat)toggleTool(current)
    if(e.key==='f')setFocus(!focus)
    if(tool==='sticker'&&['Backspace','Delete'].includes(e.key)){e.preventDefault();removeSticker()}
+   if(tool==='photo'&&['Backspace','Delete'].includes(e.key)){e.preventDefault();removePhoto()}
    if((tool==='photo'||tool==='sticker')&&e.key.startsWith('Arrow')){
     const move=tool==='sticker'?adjustSticker:nudge
     e.preventDefault();move(e.key==='ArrowLeft'?-5:e.key==='ArrowRight'?5:0,e.key==='ArrowUp'?-5:e.key==='ArrowDown'?5:0)
@@ -235,16 +266,27 @@ function Studio({start,storageKey,failed,account,edit,focus,setFocus,touched,uns
    <span className="dot-holder"><i style={{width:Math.min(32,size),height:Math.min(32,size),background:tool==='erase'?'#66776e':ink[color]}}/></span>
    <input type="range" aria-label="Strichstärke" min="2" max="40" value={size} onChange={e=>setSizes({...sizes,[pen.id]:Number(e.target.value)})}/><small>{size}</small>
   </label>:null
- const photoTools=<div className="photo-tools">
-  <button onClick={()=>pose({...fitPose,turn:pos.turn})}>Einpassen</button>
-  <button onClick={()=>pose({...pos,x:400,y:240},true)}>Füllen</button>
-  <IconButton label="Foto drehen" onClick={()=>pose({...pos,turn:(pos.turn+90)%360})}><RotateCw/></IconButton>
-  <label className="size-slider"><input aria-label="Bildgrösse" type="range" min=".15" max={image?Math.max(5,framePose(image,pos).cover):5} step=".02" value={pos.scale} onChange={e=>pose({...pos,scale:Number(e.target.value)})}/></label>
-  <IconButton label="Bild nach links" onClick={()=>nudge(-16,0)}><ArrowLeft/></IconButton>
-  <IconButton label="Bild nach oben" onClick={()=>nudge(0,-16)}><ArrowUp/></IconButton>
-  <IconButton label="Bild nach unten" onClick={()=>nudge(0,16)}><ArrowDown/></IconButton>
-  <IconButton label="Bild nach rechts" onClick={()=>nudge(16,0)}><ArrowRight/></IconButton>
-  <button onClick={()=>setTool('fine')}><Check/>Fertig</button>
+ const photoTools=<div className="photo-tools picture-tools">
+  <div className="photo-row">
+   <IconButton label="Weiteres Foto hinzufügen" onClick={()=>choosePhoto()} disabled={busy}><Plus/></IconButton>
+   <IconButton label="Foto zuschneiden" onClick={()=>setMode('crop')} disabled={!image||busy}><Crop/></IconButton>
+   <IconButton label="Foto drehen" onClick={()=>pose({...pos,turn:(pos.turn+90)%360})}><RotateCw/></IconButton>
+   <label className="size-slider"><input aria-label="Bildgrösse" type="range" min=".15" max={image?Math.max(5,framePose(image,pos).cover):5} step=".01" value={scale??pos.scale}
+    onInput={e=>slide({picture,scale:e.currentTarget.valueAsNumber})}
+    ref={input=>{if(input)input.onchange=()=>{slide(undefined);if(input.valueAsNumber!==pos.scale)pose({...pos,scale:input.valueAsNumber})}}}
+    onPointerCancel={()=>slide(undefined)} onBlur={()=>slide(undefined)}/></label>
+   {pictures.length>1&&<IconButton label="Nächstes Foto" className="next-photo" onClick={()=>selectPhoto((photoIndex+1)%pictures.length)}><Layers/><span aria-live="polite">{photoIndex+1}/{pictures.length}</span></IconButton>}
+   <IconButton label="Foto entfernen" className="danger" onClick={removePhoto}><Trash2/></IconButton>
+   <IconButton label="Fertig" onClick={()=>setTool('fine')}><Check/></IconButton>
+  </div>
+  <div className="photo-row">
+   <button onClick={()=>pose({...fitPose,turn:pos.turn,crop:pos.crop})}>Einpassen</button>
+   <button onClick={()=>pose({...pos,x:400,y:240},true)}>Füllen</button>
+   <IconButton label="Bild nach links" onClick={()=>nudge(-16,0)}><ArrowLeft/></IconButton>
+   <IconButton label="Bild nach oben" onClick={()=>nudge(0,-16)}><ArrowUp/></IconButton>
+   <IconButton label="Bild nach unten" onClick={()=>nudge(0,16)}><ArrowDown/></IconButton>
+   <IconButton label="Bild nach rechts" onClick={()=>nudge(16,0)}><ArrowRight/></IconButton>
+  </div>
  </div>
  const stickerTools=selected&&<div className="photo-tools sticker-tools">
   <IconButton label="Weiteren Sticker einfügen" onClick={()=>setMode('stickers')}><Plus/></IconButton>
@@ -256,8 +298,8 @@ function Studio({start,storageKey,failed,account,edit,focus,setFocus,touched,uns
  </div>
  const errors=<>{error&&<p role="alert" className="error">{error}</p>}</>
  return <main className={'studio '+(first?'first ':'')+(left?'left-hand ':'')+(focus?'focus ':'')+(opening?'opening ':'')+(tool==='photo'||tool==='sticker'?'adjust-photo':'')}
-  onPointerDownCapture={()=>{touched.current=true}} onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();void addPhoto(e.dataTransfer.files[0])}}>
-  <input hidden ref={file} type="file" accept={photoTypes} onChange={e=>void addPhoto(e.target.files?.[0])}/>
+  onPointerDownCapture={()=>{touched.current=true}} onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();if(!mode&&!text)void addPhoto(e.dataTransfer.files[0])}}>
+  <input hidden ref={file} type="file" accept={photoTypes} onChange={e=>void addPhoto(e.target.files?.[0],replace.current)}/>
   <div className="studio-top">
    {edit&&<IconButton label="Zurück zur Planung" onClick={cancel}><ArrowLeft/></IconButton>}
    {opening?<div className="studio-heading guided-heading" aria-live="polite">
@@ -278,15 +320,15 @@ function Studio({start,storageKey,failed,account,edit,focus,setFocus,touched,uns
    {!opening&&<div className="toolbox">
     {penTray}
     <IconButton label="Text" aria-pressed={tool==='text'} onClick={()=>toggleTool('text')}><Type/><span>Text</span></IconButton>
-    {!first&&<IconButton label={sheet.base?'Bild anpassen':'Foto hinzufügen'} aria-pressed={tool==='photo'} onClick={()=>{if(sheet.base)setTool('photo');else file.current?.click()}}>
-     {sheet.base?<ImageIcon/>:<ImagePlus/>}<span>{sheet.base?'Bild':'Foto'}</span></IconButton>}
+    {!first&&<IconButton label={picture?'Bild anpassen':'Foto hinzufügen'} aria-pressed={tool==='photo'} onClick={()=>{if(picture)setTool('photo');else choosePhoto()}}>
+     {picture?<ImageIcon/>:<ImagePlus/>}<span>{picture?'Bild':'Foto'}</span></IconButton>}
     {!opening&&<IconButton label={selected?'Sticker bearbeiten':'Sticker einfügen'} aria-pressed={tool==='sticker'} onClick={()=>{if(selected)setTool('sticker');else setMode('stickers')}}><Sticker/><span>Sticker</span></IconButton>}
     <IconButton label="Verschieben" aria-pressed={tool==='pan'} onClick={()=>setTool('pan')}><Hand/><span>Ansicht</span></IconButton>
     <IconButton className="compact-only" label="Farbe und Stärke" onClick={()=>setMode('pens')}><i className="current-color" style={{background:ink[color]}}/></IconButton>
    </div>}
    <div className="paper-host">
-    <Paper {...{sheet,image,tool,color,first,guide,commit,visible,size,selected,selectSticker}} pencil={!opening&&pencil} focus={focus||opening} editText={addText}/>
-    {!!sheet.base&&!image&&<div className="paper-loading">{missing?<div className="stack"><p>Bild konnte nicht geladen werden.</p><button onClick={()=>reload(attempt+1)}>Erneut versuchen</button></div>:<LoaderCircle className="spin"/>}</div>}
+    <Paper sheet={canvasSheet} {...{images,photoIndex,selectPhoto,tool,color,first,guide,commit,visible,size,selected,selectSticker}} pencil={!opening&&pencil} focus={focus||opening} editText={addText}/>
+    {!ready&&<div className="paper-loading">{missing?<div className="stack"><p>Bild konnte nicht geladen werden.</p><button onClick={()=>reload(attempt+1)}>Erneut versuchen</button></div>:<LoaderCircle className="spin"/>}</div>}
     {busy&&<div className="paper-loading"><LoaderCircle className="spin"/>Karte vorbereiten …</div>}
     <div className="studio-messages">
      {storageError&&<div role="alert" className="error">Lokales Sichern fehlgeschlagen. <button className="link" onClick={()=>setMode('download')}>Bild sichern</button></div>}
@@ -308,16 +350,18 @@ function Studio({start,storageKey,failed,account,edit,focus,setFocus,touched,uns
     {busy?<LoaderCircle className="spin"/>:edit?<Check/>:<Send/>}{edit?'Ändern':opening?'An '+partner+' senden':'Senden'}
    </button>
   </div>
-  {text&&<NoteEditor initial={text} sheet={sheet} image={image} close={()=>{setText(undefined);if(!sheet.texts.length)setTool('fine')}} apply={notes=>{
+  {text&&<NoteEditor initial={text} sheet={sheet} images={images} close={()=>{setText(undefined);if(!sheet.texts.length)setTool('fine')}} apply={notes=>{
    setText(undefined);commit({...sheet,texts:notes});setTool('text')
   }}/>}
+  {mode==='crop'&&image&&<PhotoCrop image={image} pose={pos} close={close} apply={crop=>{pose({...pos,crop});close()}}/>}
   {mode==='stickers'&&<Dialog title="Sticker einfügen" close={close} wide>
    {errors}
    <div className="collection sticker-picker"><StickerGrid entries={entries} open={item=>void insertSticker(item)} disabled={busy}/></div>
   </Dialog>}
   {mode==='pens'&&<Dialog title="Stift" close={close}><div className="stack">{penTray}<Palette value={color} change={changeColor}/>{resize}<button className="primary" onClick={close}>Fertig</button></div></Dialog>}
   {mode==='menu'&&<Dialog title="Deine Karte" close={close}><div className="menu-list">
-   {!first&&<button onClick={()=>file.current?.click()}><ImagePlus/>{sheet.base?'Bild ersetzen':'Foto hinzufügen'}</button>}
+   {!first&&<button onClick={()=>choosePhoto()}><ImagePlus/>Foto hinzufügen</button>}
+   {picture&&<button onClick={()=>choosePhoto(true)}><ImageIcon/>Bild ersetzen</button>}
    {tool==='text'&&<button onClick={()=>{close();addText()}}><Plus/>Text hinzufügen</button>}
    {!opening&&!edit&&<button disabled={!canSend} onClick={()=>setMode('share')}><GalleryVerticalEnd/>Als gemeinsamen Sticker speichern</button>}
    <button onClick={()=>setMode('download')} disabled={!canSend}><Download/>Auf diesem Gerät sichern</button>
@@ -334,7 +378,7 @@ function Studio({start,storageKey,failed,account,edit,focus,setFocus,touched,uns
   </div></Dialog>}
   {mode==='clear'&&<Dialog title={opening?'Noch einmal anfangen?':'Neues Blatt?'} close={close}>
    <p>Du kannst diesen Schritt mit «Rückgängig» zurücknehmen.</p>
-   <div className="row buttons"><button onClick={close}>Abbrechen</button><button className="primary" onClick={()=>{commit(empty(opening?start.sheet.base?.id:undefined));setTool(first?'pen':'fine');close()}}>Neu anfangen</button></div>
+   <div className="row buttons"><button onClick={close}>Abbrechen</button><button className="primary" onClick={()=>{commit(empty(opening&&typeof id==='string'?id:undefined));setTool(first?'pen':'fine');close()}}>Neu anfangen</button></div>
   </Dialog>}
   {mode==='share'&&<Dialog title="Gemeinsamer Sticker" close={close}>
    <StickerForm entries={entries} initialCategory={category} defaultName={title} disabled={busy} save={details=>void act(details)}>
@@ -342,7 +386,7 @@ function Studio({start,storageKey,failed,account,edit,focus,setFocus,touched,uns
     {errors}
    </StickerForm>
   </Dialog>}
-  {mode==='download'&&<SaveCard sheet={sheet} image={image} close={close}/>}
+  {mode==='download'&&<SaveCard sheet={sheet} images={images} close={close}/>}
   {mode==='preview'&&packed&&<Dialog title={'Vorschau · An '+partner} close={close} wide>
    <div className="stack">
     <CardView pack={packed}/>

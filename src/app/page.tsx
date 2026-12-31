@@ -192,7 +192,7 @@ export default function Home(){
    const sheet=await addSticker(existing?.sheet||empty(),id,title)
    await saveDraft(key,{...initial(sheet),inserted:sheet.stickers.at(-1)?.id})
   }else{
-   if(existing&&(existing.sheet.base||existing.sheet.lines.length||existing.sheet.texts.length||existing.sheet.stickers.length)&&!confirm('Deinen aktuellen Entwurf durch diese Kopie ersetzen?'))return false
+   if(existing&&(existing.sheet.pictures.length||existing.sheet.lines.length||existing.sheet.texts.length||existing.sheet.stickers.length)&&!confirm('Deinen aktuellen Entwurf durch diese Kopie ersetzen?'))return false
    await saveDraft(key,initial(empty(id)))
   }
   go('studio');fresh(n=>n+1);return true

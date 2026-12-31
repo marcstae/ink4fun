@@ -33,13 +33,13 @@ export function rawPreview(head:Uint8Array,size:number){
  const start=tags.get(273),length=tags.get(279)
  if(tags.get(259)===7&&start&&length&&start+length<=size&&Math.max(tags.get(256)||0,tags.get(257)||0)>=800)return {start,length}
 }
-async function nativeImage(blob:Blob){
- const url=URL.createObjectURL(blob)
+export async function nativeImage(source:Blob|string|ArrayBuffer){
+ const url=typeof source==='string'?source:URL.createObjectURL(source instanceof Blob?source:new Blob([source],{type:'image/jpeg'}))
  try{
   const img=new Image()
   img.src=url;await img.decode()
   return img
- }finally{URL.revokeObjectURL(url)}
+ }finally{if(typeof source!=='string')URL.revokeObjectURL(url)}
 }
 async function decode(file:File,head:Uint8Array,format:string){
  if(format==='raw'){

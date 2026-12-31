@@ -1,8 +1,32 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {photoFormat,rawPreview,photoBlob} from '../src/lib/photo.ts'
+import {fitPose,framePose,movePicture,rotateCrop} from '../src/lib/drawing.ts'
 
 const kind=(name,tag='',type='')=>photoFormat({name,type},Buffer.from(tag,'latin1'))
+test('crop uses source pixels, including the last pixel, through every rotation, fit and fill',()=>{
+ const image={naturalWidth:641,naturalHeight:369}
+ for(const crop of [{x:640,y:368,width:1,height:1},{x:11,y:91,width:412,height:50},{x:17,y:0,width:32,height:369}]){
+  for(const turn of [0,90,180,270]){
+   const visible=rotateCrop(crop,641,369,turn)
+   const width=turn%180?369:641,height=turn%180?641:369
+   assert.ok(visible.x>=0&&visible.y>=0&&visible.x+visible.width<=width&&visible.y+visible.height<=height)
+   assert.deepEqual(rotateCrop(visible,width,height,360-turn),crop)
+   const pose={...fitPose,crop,turn}
+   assert.equal(framePose(image,pose).factor,Math.min(800/visible.width,480/visible.height))
+   assert.ok(Math.abs(framePose(image,pose,true).factor-Math.max(800/visible.width,480/visible.height))<1e-8)
+  }
+ }
+})
+test('the same photo can be positioned and cropped twice without changing undo history',()=>{
+ const source=new ArrayBuffer(10)
+ const pictures=[{source},{source}]
+ const pose={...fitPose,turn:90,crop:{x:30,y:20,width:90,height:40}}
+ const next=movePicture(pictures,1,pose)
+ assert.equal(next[0],pictures[0])
+ assert.equal(pictures[1].pose,undefined)
+ assert.deepEqual(next[1],{source,pose})
+})
 test('prefer file signatures to unreliable picker extensions and MIME types',()=>{
  assert.equal(kind('unbekannt','\xff\x0a'),'jxl')
  assert.equal(kind('photo.raw','\0\0\0\x0cJXL \r\n\x87\n'),'jxl')

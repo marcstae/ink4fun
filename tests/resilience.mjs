@@ -153,6 +153,22 @@ try{
  assert.deepEqual(await page.evaluate(async()=>(await indexedDB.databases()).map(d=>d.name)),['ink4fun'])
  console.log(engine,'· Entwurf nach fehlgeschlagener und verlorener Datenbankverbindung OK')
 
+ // A late recovery puts the saved photos behind the one just chosen in the picker.
+ const photo=page.locator('input[type=file]')
+ await photo.setInputFiles(assetPath('m4'))
+ await button(page,'Bild anpassen').waitFor()
+ await eventually(()=>send.isEnabled())
+ await page.evaluate(()=>sessionStorage.setItem('failures','2'))
+ await page.reload()
+ await page.getByText('Lokales Sichern fehlgeschlagen').waitFor()
+ await page.evaluate(()=>sessionStorage.removeItem('failures'))
+ await photo.setInputFiles(assetPath('m23'))
+ await button(page,'Nächstes Foto').waitFor()
+ await eventually(()=>send.isEnabled())
+ assert.equal(await button(page,'Nächstes Foto').textContent(),'2/2')
+ assert.equal(await strokes(),4)
+ console.log(engine,'· Wiederhergestelltes Foto und Striche erhalten, neues Foto ausgewählt OK')
+
  // Only text on a photo uses Lora 600. If that file arrives last, the restored draft still has to pick it up.
  const letters=await signIn(browser,sender,390,844,{serviceWorkers:'block'}),box=letters.locator('dialog[open]')
  await letters.locator('.paper').waitFor()

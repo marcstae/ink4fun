@@ -2,17 +2,17 @@ import {useEffect,useState} from 'react'
 import {Download,Share} from 'lucide-react'
 import {exportPng} from '../lib/export.ts'
 import {message} from '../lib/client.ts'
-import type {Sheet} from '../lib/drawing.ts'
+import type {Images,Sheet} from '../lib/drawing.ts'
 import {Dialog} from './common.tsx'
 
-export default function SaveCard({sheet,image,close}:{sheet:Sheet;image?:HTMLImageElement;close:()=>void}){
+export default function SaveCard({sheet,images,close}:{sheet:Sheet;images:Images;close:()=>void}){
  const [png,setPng]=useState<{file:File;url:string;share:boolean}>()
  const [busy,setBusy]=useState(false)
  const [error,fail]=useState('')
  useEffect(()=>{
   let active=true,url=''
   // Create the file before the next tap. WebKit needs that tap to open its share sheet.
-  void exportPng(sheet,image).then(file=>{
+  void exportPng(sheet,images).then(file=>{
    if(!active)return
    url=URL.createObjectURL(file)
    let share=false
@@ -21,7 +21,7 @@ export default function SaveCard({sheet,image,close}:{sheet:Sheet;image?:HTMLIma
    setPng({file,url,share})
   }).catch(e=>{if(active)fail(message(e))})
   return ()=>{active=false;if(url)URL.revokeObjectURL(url)}
- },[sheet,image])
+ },[sheet,images])
  async function share(){
   if(!png||busy)return
   setBusy(true);fail('')

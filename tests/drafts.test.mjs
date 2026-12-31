@@ -48,3 +48,13 @@ test('saves that fail together share one connection and keep the newest drawing'
  await saveDraft('a')
  assert.equal(await loadDraft('a'),undefined)
 })
+test('old single-photo and postcard drafts keep their source and position when reopened',async()=>{
+ const pose={x:215,y:178,turn:270,scale:.6}
+ for(const source of [new ArrayBuffer(8),new Blob(['jpeg']),'m24']){
+  const base=typeof source==='string'?{id:source,pose}:{photo:source,pose}
+  stored.set('old',{sheet:{base,lines:[],texts:[]},request:'keep'})
+  const restored=await loadDraft('old')
+  assert.deepEqual(restored,{sheet:{pictures:[{source,pose}],lines:[],texts:[],stickers:[]},request:'keep'})
+  assert.deepEqual(await loadDraft('old'),restored)
+ }
+})

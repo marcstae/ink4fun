@@ -1,10 +1,10 @@
 import {useLayoutEffect,useRef,useState} from 'react'
 import {AlignLeft,AlignRight,AlignCenter,Trash2,ArrowUp,ArrowDown,ArrowLeft,ArrowRight} from 'lucide-react'
-import {background,context,drawLines,drawText,noteHeight,positionNote,surface,type Sheet,type Note} from '../lib/drawing.ts'
+import {background,context,drawLines,drawText,hasPhoto,noteHeight,positionNote,surface,type Images,type Sheet,type Note} from '../lib/drawing.ts'
 import {Dialog,IconButton,Palette} from './common.tsx'
 import {drawStickers} from '../lib/stickers.ts'
 
-export default function NoteEditor({initial,sheet,image,close,apply}:{initial:Note;sheet:Sheet;image?:HTMLImageElement;close:()=>void;apply:(notes:Note[])=>void}){
+export default function NoteEditor({initial,sheet,images,close,apply}:{initial:Note;sheet:Sheet;images:Images;close:()=>void;apply:(notes:Note[])=>void}){
  const [note,set]=useState(initial)
  const [ctx]=useState(()=>context(surface()))
  const preview=useRef<HTMLCanvasElement>(null)
@@ -14,13 +14,13 @@ export default function NoteEditor({initial,sheet,image,close,apply}:{initial:No
  function change(patch:Partial<Note>){set(positionNote({...note,...patch},ctx))}
  useLayoutEffect(()=>{
   const canvas=preview.current!
-  background(canvas,image,sheet.base?.pose)
+  background(canvas,sheet.pictures,images)
   drawStickers(context(canvas),sheet.stickers)
   const ink=surface()
   drawLines(ink,sheet.lines)
   const c=context(canvas);c.drawImage(ink,0,0,800,480)
-  drawText(c,[...others,note],!!sheet.base?.photo)
- },[note,sheet,image])
+  drawText(c,[...others,note],hasPhoto(sheet))
+ },[note,sheet,images])
  const submit=()=>{if(valid)apply([...others,note])}
  return <Dialog title={edit?'Text ändern':'Text einfügen'} close={close}>
   <div className="stack note-edit">

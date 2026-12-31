@@ -35,7 +35,7 @@ Mit einem Finger lässt sich zeichnen, mit zweien das Blatt verschieben und verg
 
 ![Die Zeichenfläche am Computer mit Werkzeugen links, sechs Displayfarben rechts und der Schlittelkarte in der Mitte](docs/bilder/schreibtisch.webp)
 
-Fineliner, Pinsel und Filzstift nutzen die sechs Farben des Displays. Fotos lassen sich drehen, skalieren und mit Text oder Zeichnungen ergänzen. Das Auge öffnet die E-Ink-Vorschau. Die fertige Karte lässt sich auch als PNG sichern.
+Fineliner, Pinsel und Filzstift nutzen die sechs Farben des Displays. Mit «+» im Fotowerkzeug fügst du weitere Fotos ein. Tippe ein Bild an oder wechsle mit dem Ebenensymbol, um es einzeln zu verschieben, zuzuschneiden, zu drehen oder zu skalieren. «Ganzes Foto» setzt den Zuschnitt zurück. Das Auge öffnet die E-Ink-Vorschau. Die fertige Karte lässt sich auch als PNG sichern.
 
 **Beide haben dieselbe Stickersammlung.** Für eine schnelle Antwort reicht ein Tipp auf die Katze mit dem «mwah». Auf der Zeichenfläche lassen sich mehrere Sticker unabhängig voneinander verschieben und vergrössern. Die Vorlagen bleiben erhalten.
 

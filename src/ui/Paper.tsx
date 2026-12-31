@@ -1,20 +1,20 @@
 import {useEffect,useLayoutEffect,useRef,useState,type PointerEvent as ReactPointerEvent} from 'react'
 import {Focus,Hand,Maximize2,Minus,Plus} from 'lucide-react'
-import {background,clamp,context,drawLines,drawText,fitPose,fitView,framePose,heartView,loadFonts,noteHeight,positionNote,sizeOf,stroke,surface,type Sticker,type Note,type Point,type Pose,type Sheet,type Stroke,type Tool,type View} from '../lib/drawing.ts'
+import {background,clamp,context,drawLines,drawText,fitPose,fitView,framePose,hasPhoto,heartView,loadFonts,movePicture,noteHeight,positionNote,sizeOf,stroke,surface,type Images,type Sticker,type Note,type Point,type Pose,type Sheet,type Stroke,type Tool,type View} from '../lib/drawing.ts'
 import {drawStickers,positionSticker,replaceSticker} from '../lib/stickers.ts'
 import {IconButton} from './common.tsx'
 
 type Props={
- sheet:Sheet;image?:HTMLImageElement;size:number;color:number;tool:Tool;first:boolean;guide:boolean;pencil:boolean
+ sheet:Sheet;images:Images;photoIndex:number;selectPhoto:(index:number)=>void;size:number;color:number;tool:Tool;first:boolean;guide:boolean;pencil:boolean
  selected?:Sticker;selectSticker:(id:string)=>void
  commit:(sheet:Sheet)=>void;editText:(note?:Note,x?:number,y?:number)=>void;visible:(yes:boolean)=>void;focus:boolean
 }
-type Active={pointer:number;type:string;start:Point;view:View;pose:Pose;line?:Stroke;sticker?:Sticker;note?:Note;gesture?:number;resize?:boolean;pan?:boolean}
+type Active={pointer:number;type:string;start:Point;view:View;pose:Pose;tapPhoto?:number;line?:Stroke;sticker?:Sticker;note?:Note;gesture?:number;resize?:boolean;pan?:boolean}
 function pointer(p:PointerEvent):Point{return [p.clientX,p.clientY,p.pointerType==='pen'?clamp(p.pressure||.35,.08,1):.5]}
 function distance(p:Point,q:Point){return Math.hypot(p[0]-q[0],p[1]-q[1])}
 function middle(p:Point,q:Point):Point{return [(p[0]+q[0])/2,(p[1]+q[1])/2,.5]}
 export function HeartGuide(){return <svg viewBox="0 0 800 480" aria-hidden="true"><path d="M400 173 C369 143 319 103 319 63 C319 13 379 8 400 63 C421 8 481 13 481 63 C481 103 431 143 400 173Z" fill="none" stroke="#ce6664" strokeWidth="3" strokeLinecap="round" strokeDasharray="1 8" opacity=".68"/></svg>}
-export default function Paper({sheet,image,size,color,tool,first,guide,pencil,selected,selectSticker,commit,editText,visible,focus}:Props){
+export default function Paper({sheet,images,photoIndex,selectPhoto,size,color,tool,first,guide,pencil,selected,selectSticker,commit,editText,visible,focus}:Props){
  const area=useRef<HTMLDivElement>(null)
  const base=useRef<HTMLCanvasElement>(null)
  const lines=useRef<HTMLCanvasElement>(null)
@@ -29,6 +29,11 @@ export default function Paper({sheet,image,size,color,tool,first,guide,pencil,se
  const [dragSticker,setDragSticker]=useState<Sticker>()
  const liveSticker=useRef<Sticker|undefined>(undefined)
  const frame=dragSticker||selected
+ const [dragPose,setDragPose]=useState<Pose>()
+ const livePose=useRef<Pose|undefined>(undefined)
+ const picture=sheet.pictures[photoIndex],image=images.get(picture?.source)
+ const photoFrame=tool==='photo'&&sheet.pictures.length>1&&image&&framePose(image,dragPose||picture.pose)
+ const photo=hasPhoto(sheet)
  const saved=useRef<View|undefined>(undefined)
  const active=useRef<Active|undefined>(undefined)
  const fingers=useRef(new Map<number,Point>())
@@ -54,7 +59,9 @@ export default function Paper({sheet,image,size,color,tool,first,guide,pencil,se
   void loadFonts().then(ready,ready)
   return ()=>{obs.disconnect();cancelAnimationFrame(pending.current)}
  },[])
- useLayoutEffect(()=>{background(base.current!,image,sheet.base?.pose)},[sheet.base,image])
+ useLayoutEffect(()=>{
+  background(base.current!,dragPose?movePicture(sheet.pictures,photoIndex,dragPose):sheet.pictures,images)
+ },[sheet.pictures,images,dragPose,photoIndex])
  useLayoutEffect(()=>{
   const cache=sealed.current??=surface(1600)
   const saved=previous.current,last=sheet.lines.at(-1)
@@ -82,8 +89,8 @@ export default function Paper({sheet,image,size,color,tool,first,guide,pencil,se
  const notes=dragNote?sheet.texts.map(n=>n.id===dragNote.id?dragNote:n):sheet.texts
  useLayoutEffect(()=>{
   const ctx=context(texts.current!)
-  ctx.clearRect(0,0,800,480);drawText(ctx,notes,!!sheet.base?.photo)
- },[sheet.texts,sheet.base?.photo,dragNote,fontReady])
+  ctx.clearRect(0,0,800,480);drawText(ctx,notes,photo)
+ },[sheet.texts,photo,dragNote,fontReady])
  function local(p:Point):Point{
   const r=area.current!.getBoundingClientRect()
   return [(p[0]-r.left-left)/unit,(p[1]-r.top-top)/unit,p[2]]
@@ -140,7 +147,7 @@ export default function Paper({sheet,image,size,color,tool,first,guide,pencil,se
   const pts=fingers.current
   if(e.pointerType==='pen'){pts.clear();active.current=undefined;redraw()}
   area.current!.setPointerCapture(e.pointerId);pts.set(e.pointerId,pt)
-  const a:Active={pointer:e.pointerId,type:e.pointerType,start:pt,view:{x,y,zoom:view.zoom},pose:sheet.base?.pose||fitPose}
+  const a:Active={pointer:e.pointerId,type:e.pointerType,start:pt,view:{x,y,zoom:view.zoom},pose:livePose.current||picture?.pose||fitPose}
   if(pts.size===2){
    const prev=active.current
    if(prev?.line&&distance(prev.start,[...pts.values()][0])>9)finishLine(prev)
@@ -168,7 +175,21 @@ export default function Paper({sheet,image,size,color,tool,first,guide,pencil,se
    const ctx=context(texts.current!)
    a.note=[...sheet.texts].reverse().find(n=>p[0]>=n.x-6&&p[0]<=n.x+n.width+6&&p[1]>=n.y-6&&p[1]<=n.y+noteHeight(n,ctx)+6)
    if(a.note)a.resize=Math.abs(p[0]-a.note.x-a.note.width)<18/unit
-  }else if(tool!=='photo'){
+  }else if(tool==='photo'){
+   if(sheet.pictures.length>1){
+    const contains=(item:typeof picture)=>{
+     const img=images.get(item.source)
+     if(!img)return false
+     const {pose,width,height}=framePose(img,item.pose)
+     return Math.abs(p[0]-pose.x)<=width/2&&Math.abs(p[1]-pose.y)<=height/2
+    }
+    const hit=sheet.pictures.findLastIndex(contains)
+    if(hit<0)a.pan=true
+    // A covered photo selected with the layer button must still be draggable.
+    else if(hit!==photoIndex&&contains(picture))a.tapPhoto=hit
+    else{selectPhoto(hit);a.pose=sheet.pictures[hit].pose||fitPose}
+   }
+  }else{
    if(pencil&&e.pointerType==='touch')return
    a.line={tool,color,size,pressure:e.pointerType==='pen'&&e.pressure!==.5,points:[p]}
   }
@@ -210,10 +231,8 @@ export default function Paper({sheet,image,size,color,tool,first,guide,pencil,se
   }else if(tool==='photo'&&image&&!a.pan){
    const old=local(a.start),at=local(pt)
    const scale=framePose(image,{...a.pose,scale:a.pose.scale*ratio}).pose.scale
-   a.pose={...a.pose}
    const pos=framePose(image,{...a.pose,scale,x:at[0]+(a.pose.x-old[0])*scale/a.pose.scale,y:at[1]+(a.pose.y-old[1])*scale/a.pose.scale}).pose
-   background(base.current!,image,pos)
-   livePose.current=pos
+   livePose.current=pos;setDragPose(pos)
   }else if(a.gesture||a.pan){
    const zoom=clamp(a.view.zoom*ratio,1,8)
    const factor=Math.min(width/800,height/480)
@@ -225,7 +244,6 @@ export default function Paper({sheet,image,size,color,tool,first,guide,pencil,se
    setDragNote(positionNote(a.resize?{...n,width:n.width+dx/unit}:{...n,x:n.x+dx/unit,y:n.y+dy/unit},context(texts.current!)))
   }
  }
- const livePose=useRef<Pose|undefined>(undefined)
  function end(e:ReactPointerEvent<HTMLDivElement>,cancel=false){
   if(!fingers.current.delete(e.pointerId))return
   const a=active.current
@@ -234,7 +252,8 @@ export default function Paper({sheet,image,size,color,tool,first,guide,pencil,se
   const tap=distance(a.start,pointer(e.nativeEvent))<5
   if(!cancel&&a.line){sample(a,e.nativeEvent);finishLine(a)}
   else if(!cancel&&a.sticker&&liveSticker.current)commit({...sheet,stickers:replaceSticker(sheet.stickers,liveSticker.current)})
-  else if(!cancel&&tool==='photo'&&livePose.current)commit({...sheet,base:{...sheet.base,pose:livePose.current}})
+  else if(!cancel&&tap&&a.tapPhoto!==undefined)selectPhoto(a.tapPhoto)
+  else if(!cancel&&tool==='photo'&&livePose.current)commit({...sheet,pictures:movePicture(sheet.pictures,photoIndex,livePose.current)})
   else if(!cancel&&a.pan&&tap&&tool==='pan'){
    if(performance.now()-downClick.current<320)toggleZoom()
    downClick.current=performance.now()
@@ -246,8 +265,8 @@ export default function Paper({sheet,image,size,color,tool,first,guide,pencil,se
     if(noteHeight(dragNote,ctx)<=472)commit({...sheet,texts:notes})
    }
   }
-  if(cancel){redraw();background(base.current!,image,sheet.base?.pose)}
-  livePose.current=undefined;setDragNote(undefined)
+  if(cancel)redraw()
+  livePose.current=undefined;setDragPose(undefined);setDragNote(undefined)
   liveSticker.current=undefined;setDragSticker(undefined)
  }
  return <div className="paper-zone">
@@ -261,6 +280,7 @@ export default function Paper({sheet,image,size,color,tool,first,guide,pencil,se
     <canvas ref={lines} width="1600" height="960"/>
     <canvas ref={texts} width="1600" height="960"/>
     {guide&&<HeartGuide/>}
+    {photoFrame&&<div className="photo-frame" style={{left:(photoFrame.pose.x-photoFrame.width/2)*unit,top:(photoFrame.pose.y-photoFrame.height/2)*unit,width:photoFrame.width*unit,height:photoFrame.height*unit}}/>}
     {tool==='sticker'&&frame&&<div className="sticker-frame" style={{left:(frame.x-frame.width/2)*unit,top:(frame.y-frame.height/2)*unit,width:frame.width*unit,height:frame.height*unit}}/>}
     {tool==='text'&&texts.current&&notes.map(n=><div key={n.id} className="text-frame" style={{left:n.x*unit,top:n.y*unit,width:n.width*unit,height:noteHeight(n,context(texts.current!))*unit}}/>)}
    </div>
